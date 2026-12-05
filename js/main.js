@@ -12,7 +12,7 @@ import { competitionResult } from './competition-stats.js';
 import { activeGearId, Gear, gearLabel } from './gear.js';
 import { EVENTS, EVENT_ORDER, MODES, modesForEvent, eventOf, modeOf, virtualSize,
          relayLabel } from './events.js';
-import { ScrambleQueue, setFor, loadSetFor, previewOf, generate } from './scramble.js';
+import { ScrambleQueue, WARM_ALL, setFor, loadSetFor, previewOf, generate } from './scramble.js';
 import { createLearn } from './learnmode.js';
 import { Timer, INSPECT_MS } from './timer.js';
 import { createSolveMotion } from './solve-motion.js';
@@ -530,7 +530,9 @@ async function openPanel(title, builder, opts, ...args) {
   m.openDrawer(title, m[builder](...args), opts);
 }
 
-const queue = new ScrambleQueue(3);
+/* One ready scramble for every event, kept across reloads (csTimer's trick),
+   so picking any event shows its scramble at once. See ScrambleQueue. */
+const queue = new ScrambleQueue(3, { persist: 'tagda.readyScrambles', warm: WARM_ALL });
 const learn = createLearn(app);
 app.learn = learn;
 const bg = new Background($('#bg-shader'), $('#bg-media'));

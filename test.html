@@ -663,6 +663,47 @@ const slotDone = (d, [e, c]) => okAt(d, 'EDGES', [e]) && okAt(d, 'CORNERS', [c])
   q.setContext('pyram', 'wca');
   check('switching back to an event reuses its queued scrambles', q.ready);
 }
+{
+  /* FMC is a 3x3 random-state between two R' U' F, and nothing in the middle
+     may cancel into that padding. */
+  let bad = 0, worst = 0;
+  for (let i = 0; i < 20; i++) {
+    const t0 = performance.now();
+    const { scramble, official } = await G.generate('333fm', 'wca');
+    worst = Math.max(worst, performance.now() - t0);
+    const m = /^R' U' F (.+) R' U' F$/.exec(scramble);
+    const mid = m ? m[1].split(' ') : [];
+    if (!official || !m || /^[FB]/.test(mid[0]) || /^[RL]/.test(mid[mid.length - 1]) || !pd(scramble)) bad++;
+  }
+  check('FMC scrambles are R\' U\' F + random state + R\' U\' F, nothing cancelling', bad === 0,
+    `${bad} bad of 20, slowest ${Math.round(worst)} ms`);
+}
+{
+  /* Ready scrambles outlive the page, and one handed out never comes back. */
+  const K = 'tagda.test.readyScrambles';
+  localStorage.removeItem(K);
+  const a = new G.ScrambleQueue(1, { persist: K, warm: [] });
+  a.setContext('222', 'wca');
+  const shown = await a.next();
+  for (let i = 0; i < 200 && !a.ready; i++) await new Promise(r => setTimeout(r, 25));
+  const waiting = a.items[0]?.scramble;
+  a._write();
+  const b = new G.ScrambleQueue(1, { persist: K, warm: [] });
+  b.setContext('222', 'wca');
+  check('a ready scramble survives a reload', b.ready && b.items[0].scramble === waiting && waiting !== shown.scramble,
+    b.ready ? b.items[0].scramble : 'none restored');
+  const taken = await b.next();
+  b._write();
+  const c = new G.ScrambleQueue(1, { persist: K, warm: [] });
+  check('a scramble handed out is not restored again',
+    !(c.stash.get(G.ScrambleQueue.keyOf('222', 'wca')) || []).some(s => s.scramble === taken.scramble));
+  // A trainer's case scramble depends on the alg you rank first: never kept.
+  const d = new G.ScrambleQueue(1, { persist: K, warm: [] });
+  d.stash.set(G.ScrambleQueue.keyOf('333', 'pll'), [{ scramble: 'R U', official: false }]);
+  d._write();
+  check('trainer case scrambles are not kept across reloads', !localStorage.getItem(K).includes('|pll|'));
+  localStorage.removeItem(K);
+}
 
 {
   /* 4x4 "centres solved" practice, applied on cubing.js's own 4x4. */
