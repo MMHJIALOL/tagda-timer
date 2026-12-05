@@ -8,7 +8,7 @@ import { t } from './i18n.js';
    and hand out pre-made scrambles — the user never waits.
    =========================================================== */
 
-import { EVENTS, MODES } from './events.js';
+import { EVENTS, EVENT_ORDER, MODES } from './events.js';
 import { PLL, OLL, OLL_EO, OCLL, PLL_CP, PLL_EP, CROSS_SAFE_TRIGGERS, U_MOVES, POOLS, faceOf } from './algs.js';
 import { F2L } from './f2l.js';
 import { OLL_222, PBL_222, CLL_222, EG1_222, EG2_222 } from './algs2.js';
@@ -556,10 +556,28 @@ async function makeScramble(eventId, modeId = 'wca', opts = {}) {
   return one(gen, eventId);
 }
 
+/* FMC the way csTimer writes it: a random-state 3x3 between two R' U' F.
+   cubing.js's own 333fm goes through its WASM search, which spends ~11 s
+   building tables the first time on every page (longer in Firefox), while
+   its 3x3 solver answers in milliseconds. The middle may not start on the
+   F/B axis or end on the R/L axis, or a turn would cancel into the padding
+   -- cubing.js's own FMC scrambles keep the same rule -- so those are drawn
+   again; a bit under half are kept. */
+async function fmcScramble(gen) {
+  for (let i = 0; i < 30; i++) {
+    const mid = (await gen('333')).toString().trim();
+    const moves = mid.split(/\s+/);
+    if (/^[FB]/.test(moves[0]) || /^[RL]/.test(moves[moves.length - 1])) continue;
+    return `R' U' F ${mid} R' U' F`;
+  }
+  return (await gen('333fm')).toString();
+}
+
 async function one(gen, eventId) {
   if (OWN[eventId]) return { scramble: await OWN[eventId](), official: true };
   if (!gen) return { scramble: fallbackScramble(eventId), official: false };
   try {
+    if (eventId === '333fm') return { scramble: await fmcScramble(gen), official: true };
     const alg = await gen(eventId);
     return { scramble: alg.toString(), official: true };
   } catch (err) {
@@ -571,10 +589,37 @@ async function one(gen, eventId) {
 /* ---------------------------------------------------------
    Queue — always keeps N scrambles ready for the active mode
    --------------------------------------------------------- */
-const WARM = ['pyram', 'skewb', '222', 'sq1', 'clock'];
+const WARM_QUICK = ['pyram', 'skewb', '222', 'sq1', 'clock'];
+/* Every event, for the timer's own queue: one scramble each, so picking any of
+   them hands one out at once. 4x4 first -- its random-state solver is the
+   slowest to start (~5 s on a cold page, more in Firefox) and it is the event
+   people most often switch to. A relay has no fixed puzzle list to warm. */
+export const WARM_ALL = [...new Set(['444', ...EVENT_ORDER])].filter(id => EVENTS[id] && !EVENTS[id].relay);
+
+/* Kept across reloads the way csTimer keeps its next scramble: unused ready
+   scrambles go to localStorage and come back as the stash, so even the first
+   pick after opening the site is instant. Only modes whose scramble depends on
+   nothing but the key are kept -- a case trainer's scramble is built from
+   whichever alg you rank first, which can change, and it is instant anyway --
+   and never an offline fallback in place of an official one. */
+const SAVE_VERSION = 1;
+const SAVE_KEYS = 40;
+const SAVE_KINDS = new Set(['wca', 'subset']);
+
+function keepable(key, s) {
+  const mode = MODES[key.split('|')[1]];
+  if (!mode || !SAVE_KINDS.has(mode.kind)) return false;
+  return typeof s?.scramble === 'string' && s.scramble !== '' && (mode.kind !== 'wca' || s.official === true);
+}
 
 export class ScrambleQueue {
-  constructor(depth = 3) {
+  /**
+   * @param {number} depth  scrambles kept ready for the active event
+   * @param {{ persist?: string, warm?: string[] }} [o]
+   *   persist: localStorage key to keep ready scrambles under across reloads.
+   *   warm: events to make one scramble for in the background.
+   */
+  constructor(depth = 3, { persist = '', warm = WARM_QUICK } = {}) {
     this.depth = depth;
     this.key = '';
     this.items = [];
@@ -582,10 +627,53 @@ export class ScrambleQueue {
     this.opts = {};
     this.onReady = null;
     this.waiters = [];
+    this.warmList = warm;
+    this.persist = persist;
+    this._saveTimer = 0;
     /* Scrambles already made for contexts that are not active: the rest of a
        queue you switched away from, and the one-each warm-up below. Switching
        back to an event hands them straight out instead of starting cold. */
     this.stash = new Map();
+    this._load();
+    if (persist && typeof addEventListener === 'function') {
+      // A scramble handed out in the last moments before closing must not come back.
+      addEventListener('pagehide', () => this._write());
+    }
+  }
+
+  _load() {
+    if (!this.persist) return;
+    try {
+      const saved = JSON.parse(localStorage.getItem(this.persist) || 'null');
+      if (saved?.v !== SAVE_VERSION || !Array.isArray(saved.ready)) return;
+      for (const entry of saved.ready) {
+        if (!Array.isArray(entry) || typeof entry[0] !== 'string' || !Array.isArray(entry[1])) continue;
+        const list = entry[1].filter(s => keepable(entry[0], s)).slice(0, this.depth);
+        if (list.length) this.stash.set(entry[0], list);
+      }
+    } catch { /* storage blocked or unreadable: start cold, as before */ }
+  }
+
+  /** Write soon: a scramble taken or made changes the list, and several come at once. */
+  _save() {
+    if (!this.persist || this._saveTimer) return;
+    this._saveTimer = setTimeout(() => this._write(), 250);
+  }
+
+  _write() {
+    clearTimeout(this._saveTimer);
+    this._saveTimer = 0;
+    if (!this.persist) return;
+    const ready = [];
+    const add = (key, list) => {
+      const keep = (list || []).filter(s => keepable(key, s)).slice(0, this.depth);
+      if (keep.length) ready.push([key, keep]);
+    };
+    for (const [key, list] of this.stash) add(key, list);
+    if (this.key) add(this.key, this.items);
+    try {
+      localStorage.setItem(this.persist, JSON.stringify({ v: SAVE_VERSION, ready: ready.slice(-SAVE_KEYS) }));
+    } catch { /* full or blocked: they still live in memory for this visit */ }
   }
 
   static keyOf(eventId, modeId, opts = {}) {
@@ -610,6 +698,7 @@ export class ScrambleQueue {
     this.opts = opts;
     this.items = this.stash.get(key) || [];
     this.stash.delete(key);
+    this._save();
     this._release();          // let anyone mid-wait fall through to a fresh one
     this.fill();
   }
@@ -622,8 +711,9 @@ export class ScrambleQueue {
       while (this.items.length < this.depth && key === this.key) {
         const s = await generate(this.eventId, this.modeId, this.opts);
         // Context changed mid-flight: keep it for when that context comes back.
-        if (key !== this.key) { this.stash.get(key)?.push(s); break; }
+        if (key !== this.key) { this.stash.get(key)?.push(s); this._save(); break; }
         this.items.push(s);
+        this._save();
         this._release();
         if (this.items.length === 1 && this.onReady) this.onReady();
         /* One in hand is enough to be going on with: warm the other puzzles
@@ -644,22 +734,23 @@ export class ScrambleQueue {
   }
 
   /**
-   * Once the active queue has one ready, make one scramble for each of the
-   * quick WCA puzzles. cubing.js builds each puzzle's solver the first time
-   * it is asked -- up to a few seconds for pyraminx in Firefox, and behind
+   * Once the active queue has one ready, make one scramble for each event in
+   * the warm list that has none waiting. cubing.js builds each puzzle's solver
+   * the first time it is asked -- seconds for 4x4, more in Firefox, and behind
    * whatever the worker is already doing -- which is what made switching sit on
    * "generating scramble…". Paid here, while you are solving, it is gone by
-   * the time you switch.
+   * the time you switch. With `persist` the made ones outlive the page, so
+   * after the first visit this only replaces what was used.
    */
   async warm(active) {
-    if (this.modeId !== 'wca') return;
-    for (const id of WARM) {
+    for (const id of this.warmList) {
       if (this.key !== active) return;          // switched: that event goes first
       const key = ScrambleQueue.keyOf(id, 'wca', this.opts);
       if (this.stash.get(key)?.length || key === this.key) continue;
       const s = await generate(id, 'wca', this.opts);
-      if (key === this.key) { this.items.push(s); continue; }  // switched to it meanwhile
+      if (key === this.key) { this.items.push(s); this._save(); continue; }  // switched to it meanwhile
       this.stash.set(key, [...(this.stash.get(key) || []), s]);
+      this._save();
       if (!this.items.length) return;           // the active queue comes first
     }
   }
@@ -705,6 +796,7 @@ export class ScrambleQueue {
       }
     }
     const s = this.items.shift();
+    this._save();
     this.fill();
     return s;
   }
