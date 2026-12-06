@@ -532,7 +532,7 @@ export function sessionReport(solves, date = new Date(), averageSizes = [5, 12, 
     const time = s.penalty === 'DNF' ? `DNF(${f(raw)})`
       : s.penalty === '+2' ? `${f(e[i])}+` : f(e[i]);
     const note = s.comment ? `[${s.comment}]` : '';
-    out.push(`${i + 1}. ${time}${note}   ${(s.scramble || '').replace(/\s*\n\s*/g, ' / ')}`);
+    out.push(`${i + 1}. ${time}${note}   ${(s.scramble || '').replace(/\s*\n\s*/g, ' / ')}${Number.isFinite(s.createdAt) ? `   @ ${new Date(s.createdAt).toISOString()}` : ''}`);
   });
   return out.join('\n') + '\n';
 }
