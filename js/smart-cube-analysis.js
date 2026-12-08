@@ -16,6 +16,36 @@ const field=(label,input)=>{const e=n('label',null,'sa-field');e.append(n('span'
 const select=(label,items,value)=>{const e=n('select');e.setAttribute('aria-label',t(label));for(const [v,label]of items){const o=n('option',label);o.value=v;e.append(o);}e.value=value;return e;};
 const phaseColor=name=>({Cross:'var(--sa-cross)',F2L:'var(--sa-f2l)',OLL:'var(--sa-oll)',PLL:'var(--sa-pll)'})[name]||'var(--accent)';
 
+function playbackTurnTimes({moves,timingMethod}) {
+  const origin=moves[0]?.receivedMonotonic;
+  let previous=0;
+  const times=moves.map(move=>{
+    // If a matching snapshot preceded a recovered turn, the layer was
+    // already in that position by the time of the snapshot.
+    const limit=timingMethod==='receive-clock' && move.recovered && Number.isFinite(origin) && Number.isFinite(move.observedByMonotonic)
+      ? move.observedByMonotonic-origin : move.timeMs;
+    previous=Math.max(previous,Math.min(move.timeMs,limit));
+    return previous;
+  });
+  // History packets can give several turns the same receive-clock time. Give
+  // each a short visual interval while leaving the recorded timeline intact.
+  for (let start=0;start<times.length;) {
+    let end=start+1;
+    while (end<times.length && times[end]===times[start]) end++;
+    const endTime=times[start];
+    const count=end-start;
+    if (endTime===0 && end<times.length) {
+      const span=Math.min(100,times[end]/2);
+      for (let i=0;i<count;i++) times[start+i]=span*(i+1)/count;
+    } else if (count>1 && endTime>0) {
+      const span=Math.min(100,(endTime-(times[start-1]??0))/2);
+      for (let i=0;i<count;i++) times[start+i]=endTime-span*(count-i-1)/count;
+    }
+    start=end;
+  }
+  return times;
+}
+
 function drawTPS(host,capture) {
   const windows=tpsWindows(capture,1000,Math.max(100,Math.ceil(capture.measuredDurationMs/1800))),peak=windows.reduce((max,w)=>Math.max(max,w.tps),1),width=600,height=110,pad=24;
   const pts=windows.map(w=>[pad+(w.atMs/Math.max(1,capture.measuredDurationMs))*(width-pad-10),height-18-w.tps/peak*(height-30)]);
@@ -84,9 +114,9 @@ export async function openSmartAnalysis(solve,{details,localCapture} = {}) {
     let index=-1,atMs=0,speed=1,originTime=0,originMs=0,rangeAnchor=0;
     const points=checkpoints(capture),rows=[],slider=n('input',null,'sa-seek');slider.type='range';slider.min='0';slider.max=String(Math.max(duration,1));slider.step='any';slider.value='0';slider.setAttribute('aria-label',t('Replay timeline'));
     const markerBand=n('div',null,'sa-phase-track'),markers=n('div',null,'sa-alg-markers');
-    let visibleState=capture.initialFacelets;
+    const visualTimes=playbackTurnTimes(capture);
     let replayMoves=[],displayedStep=null;
-    const paintSliceReplay=()=>{
+    const paintReplay=()=>{
       let lo=0,hi=replayMoves.length;
       while(lo<hi){const mid=(lo+hi)>>>1;if(replayMoves[mid].index<=index)lo=mid+1;else hi=mid;}
       const previous=replayMoves[lo-1],next=replayMoves[lo];
@@ -96,9 +126,10 @@ export async function openSmartAnalysis(solve,{details,localCapture} = {}) {
       }
       let fraction=0;
       if(playing&&next){
-        const windowMs=/^[MES]/.test(next.move)?180:110;
-        const start=Math.max(previous?.timeMs??0,next.timeMs-windowMs);
-        if(atMs>start&&next.timeMs>start)fraction=Math.min(1,(atMs-start)/(next.timeMs-start));
+        const nextTime=visualTimes[next.index];
+        const windowMs=/^[MES]/.test(next.move)?180:next.move.endsWith('2')?140:95;
+        const start=Math.max(previous?visualTimes[previous.index]:0,nextTime-windowMs);
+        if(atMs>start&&nextTime>start)fraction=Math.min(1,(atMs-start)/(nextTime-start));
       }
       preview.replayAt(lo,fraction);
     };
@@ -109,15 +140,9 @@ export async function openSmartAnalysis(solve,{details,localCapture} = {}) {
       position.textContent=`${(at/1000).toFixed(2)} / ${(duration/1000).toFixed(2)}`;moveCounter.textContent=`${index+1}/${capture.moves.length} ${t('moves')}`;
       const orientation=orientationAt(capture.orientation,at);
       if(orientation)preview.orientation(orientation,orientationReference);
-      if(replayMoves.length)paintSliceReplay();
+      if(replayMoves.length)paintReplay();
       if(index===previous)return;
       rows[previous]?.classList.remove('on');rows[index]?.classList.add('on');
-      const state=seekState(capture,index,points);
-      if(!replayMoves.length){
-        if(playing&&index===previous+1)preview.turn(capture.moves[index].move,visibleState,state);
-        preview.set(state,{instant:!playing});
-      }
-      visibleState=state;
       const row=rows[index];
       if(row&&!movePane.hidden){
         const bounds=movePane.getBoundingClientRect(),target=row.getBoundingClientRect();
@@ -125,10 +150,10 @@ export async function openSmartAnalysis(solve,{details,localCapture} = {}) {
         else if(target.bottom>bounds.bottom)movePane.scrollTop+=target.bottom-bounds.bottom;
       }
     };
-    const seekTime=at=>{let lo=0,hi=capture.moves.length;while(lo<hi){const mid=(lo+hi)>>>1;if(capture.moves[mid].timeMs<=at)lo=mid+1;else hi=mid;}seek(lo-1,at);};
+    const seekTime=at=>{let lo=0,hi=capture.moves.length;while(lo<hi){const mid=(lo+hi)>>>1;if((playing?visualTimes[mid]:capture.moves[mid].timeMs)<=at)lo=mid+1;else hi=mid;}seek(lo-1,at);};
     const stop=()=>{
       playing=false;cancelAnimationFrame(raf);
-      if(replayMoves.length)paintSliceReplay();else preview.set(visibleState,{instant:true});
+      paintReplay();
       play.innerHTML=icon('play');play.setAttribute('aria-label',t('Play'));play.title=t('Play');
     };
     const tick=now=>{if(!playing||!dialog.open)return;const at=Math.min(duration,originMs+(now-originTime)*speed);seekTime(at);if(at>=duration)stop();else raf=requestAnimationFrame(tick);};
@@ -216,12 +241,10 @@ export async function openSmartAnalysis(solve,{details,localCapture} = {}) {
     function updatePhases(){
       const {cross,rows:result,matches}=analyzeCFOP(capture);tbody.replaceChildren();markerBand.replaceChildren();markers.replaceChildren();algorithmCards.replaceChildren();
       const physicalMoves=sliceReplayMoves(capture,matches);
-      if(physicalMoves.length||replayMoves.length){
-        replayMoves=physicalMoves;
-        displayedStep=null;
-        preview.setReplay(capture.initialFacelets,replayMoves);
-        if(replayMoves.length)paintSliceReplay();else preview.set(visibleState,{instant:true});
-      }
+      replayMoves=physicalMoves.length?physicalMoves:capture.moves.map(({move},index)=>({move,index}));
+      displayedStep=null;
+      preview.setReplay(capture.initialFacelets,replayMoves);
+      paintReplay();
       const sections=result.filter(p=>p.endIndex>=p.startIndex).map(p=>{
         const match=matches.find(r=>r.phase===p.name&&r.reconstruction);
         return {name:p.name, turns:match?.reconstruction||capture.moves.slice(p.startIndex,p.endIndex+1).map(m=>m.move).join(' ')};

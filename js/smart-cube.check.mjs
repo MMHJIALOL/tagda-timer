@@ -72,6 +72,27 @@ test('ahead-of-turn snapshots wait for matching turns without skipping or double
   assert.deepEqual(issues, ['Older cube snapshot disagrees']);
 });
 
+test('GAN12i Z-perm keeps a delayed second slice turn ahead of a buffered successor', () => {
+  const startingFacelets = 'UUUUUUUUURRRRRRLFLFFFFFFBRBDDDDDDDDDLLLLLLRBRBBBBBBFLF';
+  const sliceState = turnState(turnState(startingFacelets, "R'"), 'L');
+  const accepted = [], issues = [];
+  const stream = new SmartStream({epoch:1, onMove:move=>accepted.push(move), onIssue:reason=>issues.push(reason)});
+  stream.ingest({type:'FACELETS', serial:69, facelets:startingFacelets}, 0);
+  stream.ingest({type:'MOVE', serial:70, move:"R'"}, 10);
+  stream.ingest({type:'FACELETS', serial:71, facelets:sliceState}, 190);
+  stream.ingest({type:'MOVE', serial:72, move:'U'}, 1000);
+  assert.equal(stream.synchronized,false);
+  assert.deepEqual(accepted.map(move=>move.serial),[70]);
+  stream.ingest({type:'MOVE', serial:71, move:'L'}, 1405);
+  assert.deepEqual(accepted.map(move=>move.serial),[70,71,72]);
+  assert.equal(stream.state,turnState(sliceState,'U'));
+  assert.equal(stream.synchronized,true);
+  assert.deepEqual(issues,[]);
+  assert.deepEqual(accepted.map(move=>move.receivedMonotonic),[10,1405,1000]);
+  assert.equal(accepted[1].observedByMonotonic,190);
+  assert.deepEqual(timeline(accepted).moves.map(move=>move.timeMs),[0,1395,1395]);
+});
+
 test('missing history has a fixed deadline; mismatching pending snapshots cannot complete a solve', () => {
   const accepted = [], issues = [];
   const s = new SmartStream({ epoch:1, onMove:m=>accepted.push(m), onIssue:(r,e)=>issues.push([r,e.serial]) });

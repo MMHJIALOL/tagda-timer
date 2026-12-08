@@ -17,6 +17,7 @@ export function ganCubeInfo(hardware = {}, deviceName = '', gyroObserved = false
     : /^GANi30Mc(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN356 i3'
     : /^GANic4(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN i Carry 4'
     : /^GANi4(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN i4'
+    : /^GAN12i(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN 12 ui'
     : hardwareName || deviceName || 'GAN';
   return { name, hardwareName, firmware: hardware?.softwareVersion || null,
     // Gen4's library model list omits the i4, which still sends valid GYRO data.
@@ -51,9 +52,13 @@ export function timeline(raw, fit) {
     }
   }
   if (!times) {
-    const local = ordered(host) && raw.every(m => !m.recovered) ? host : raw.map(m => m.receivedMonotonic);
-    if (!ordered(local)) throw new Error('No monotonic move timeline');
-    times = local.map(v => v - local[0]);
+    const received = raw.map(m => m.receivedMonotonic);
+    const local = ordered(host) && raw.every(m => !m.recovered) ? host : received;
+    if (!local.every(finite)) throw new Error('No monotonic move timeline');
+    // A buffered successor can arrive before the turn it depends on. Keep its
+    // real arrival in the evidence and time it no earlier than its predecessor.
+    let latest = local[0];
+    times = local.map(value => (latest = Math.max(latest, value)) - local[0]);
     timingMethod = local === host ? 'host-clock' : 'receive-clock';
   }
   return { moves: raw.map((m, i) => ({ ...m, index: i, timeMs: times[i], estimated: timingQuality !== 'measured' })),
@@ -156,13 +161,13 @@ export function phases(c, face = 'D', states) {
 export class SmartStream {
   constructor({ epoch, onMove = () => {}, onState = () => {}, onIssue = () => {} }) {
     Object.assign(this, { epoch, onMove, onState, onIssue }); this.state = null; this.serial = null; this.history = new Map(); this.moveHistory = new Map(); this.positions = new Map(); this.position = 0; this.raw = [];
-    this.pendingSnapshots = new Map();
+    this.pendingSnapshots = new Map(); this.pendingMoves = new Map();
   }
-  get synchronized() { return !!this.state && this.pendingSnapshots.size === 0; }
+  get synchronized() { return !!this.state && this.pendingSnapshots.size === 0 && this.pendingMoves.size === 0; }
   issue(reason, evidence = this.lastEvent) { this.onIssue(reason, evidence); }
   reset() {
     this.state = null; this.serial = null;
-    this.history.clear(); this.moveHistory.clear(); this.positions.clear(); this.pendingSnapshots.clear();
+    this.history.clear(); this.moveHistory.clear(); this.positions.clear(); this.pendingSnapshots.clear(); this.pendingMoves.clear();
   }
   remember(serial, state) {
     this.history.set(serial, state); this.positions.set(serial, this.position);
@@ -171,18 +176,75 @@ export class SmartStream {
   }
   adoptSnapshot(raw) {
     this.state = raw.facelets; this.serial = raw.serial;
-    this.history.clear(); this.moveHistory.clear(); this.positions.clear(); this.pendingSnapshots.clear();
+    this.history.clear(); this.moveHistory.clear(); this.positions.clear(); this.pendingSnapshots.clear(); this.pendingMoves.clear();
     this.remember(raw.serial, raw.facelets);
     this.onState(this.state);
   }
   flushPending(now = performance.now()) {
-    if (!this.pendingSnapshots.size) return;
+    if (!this.pendingSnapshots.size) {
+      const first = this.pendingMoves.values().next().value;
+      if (first && now >= first.receivedMonotonic + SNAPSHOT_WAIT_MS) {
+        this.reset(); this.issue('Missing or out-of-order turns', first);
+      }
+      return;
+    }
     if (![...this.pendingSnapshots.values()].some(p => now >= p.deadline)) return;
     // A refresh restores the present state, never the missing moves of a solve.
     const latest = [...this.pendingSnapshots.values()].reduce((a,b) =>
       ((b.raw.serial - this.serial + 256) % 256) > ((a.raw.serial - this.serial + 256) % 256) ? b : a).raw;
     this.issue('Snapshot includes unknown turns', latest);
     this.adoptSnapshot(latest);
+  }
+  ingestMove(raw) {
+    if (!Number.isInteger(raw.serial) || raw.serial < 0 || raw.serial > 255) {
+      this.reset(); this.issue('Invalid move sequence', raw); return;
+    }
+    const distance = this.serial == null ? 1 : (raw.serial - this.serial + 256) % 256;
+    const prior = this.moveHistory.get(raw.serial);
+    if (distance === 0 && !prior) return;
+    if ((distance === 0 || distance > 128) && prior && prior.move === raw.move
+        && (raw.recovered || (prior.cubeTimestamp === raw.cubeTimestamp && prior.localTimestamp === raw.localTimestamp))) return;
+    if (distance > 128 && prior && finite(raw.cubeTimestamp) && finite(prior.cubeTimestamp)
+        && raw.cubeTimestamp <= prior.cubeTimestamp) return;
+    if (distance > 1 && distance <= 16 && (this.pendingSnapshots.size || this.pendingMoves.size)) {
+      const buffered = this.pendingMoves.get(raw.serial);
+      if (!buffered) this.pendingMoves.set(raw.serial, raw);
+      else if (buffered.move !== raw.move) {
+        this.reset(); this.issue('Conflicting turns for the same sequence', raw);
+      }
+      return;
+    }
+    if (distance !== 1) {
+      this.reset(); this.serial = raw.serial; this.issue('Missing or out-of-order turns', raw); return;
+    }
+    if (!this.applyMove(raw)) return;
+    while (this.pendingMoves.size) {
+      const serial = (this.serial + 1) % 256;
+      const next = this.pendingMoves.get(serial);
+      if (!next) break;
+      this.pendingMoves.delete(serial);
+      if (!this.applyMove(next)) break;
+    }
+  }
+  applyMove(raw) {
+    this.serial = raw.serial;
+    if (!this.state) return false;
+    const before = this.state;
+    try { this.state = turnState(before, raw.move); }
+    catch { this.reset(); this.issue('Unsupported turn', raw); return false; }
+    this.position++; this.remember(raw.serial, this.state); this.moveHistory.set(raw.serial, raw);
+    if (this.moveHistory.size > 96) this.moveHistory.delete(this.moveHistory.keys().next().value);
+    const pending = this.pendingSnapshots.get(raw.serial);
+    this.pendingSnapshots.delete(raw.serial);
+    if (pending && pending.raw.facelets !== this.state) {
+      this.issue('Cube state mismatch', pending.raw);
+      this.adoptSnapshot(pending.raw);
+      return false;
+    }
+    const evidence = pending ? { observedByMonotonic: pending.raw.receivedMonotonic } : {};
+    this.onMove(Object.freeze({...raw,...evidence,position:this.position}), before, this.state);
+    this.onState(this.state);
+    return true;
   }
   ingest(event, receivedMonotonic = performance.now()) {
     this.flushPending(receivedMonotonic);
@@ -191,33 +253,13 @@ export class SmartStream {
     if (this.raw.length === MAX_RAW) this.raw.shift();
     if (event.type !== 'GYRO') this.raw.push(raw);
     if (event.type === 'STATE_UNCERTAIN') {
-      this.state = null; this.pendingSnapshots.clear();
+      this.state = null; this.pendingSnapshots.clear(); this.pendingMoves.clear();
       this.issue(event.reason || 'Cube state mismatch', raw); return raw;
     }
     if (event.type === 'MOVE') {
-      if (!Number.isInteger(event.serial) || event.serial < 0 || event.serial > 255) { this.state = null; this.pendingSnapshots.clear(); this.issue('Invalid move sequence'); return; }
-      const diff = this.serial == null ? 1 : (event.serial - this.serial + 256) % 256;
-      const prior = this.moveHistory.get(event.serial);
-      if (diff === 0 && (!prior || (prior.move === event.move && prior.cubeTimestamp === event.cubeTimestamp && prior.localTimestamp === event.localTimestamp))) return;
-      if (diff > 128 && prior && finite(event.cubeTimestamp) && finite(prior.cubeTimestamp) && event.cubeTimestamp <= prior.cubeTimestamp) return;
-      if (diff !== 1) { this.state = null; this.serial = event.serial; this.pendingSnapshots.clear(); this.issue('Missing or out-of-order turns'); return; }
-      this.serial = event.serial;
-      if (!this.state) return; // never invent an initial solved state
-      const before = this.state;
-      try { this.state = turnState(before, event.move); }
-      catch { this.state = null; this.pendingSnapshots.clear(); this.issue('Unsupported turn'); return; }
-      this.position++; this.remember(event.serial, this.state); this.moveHistory.set(event.serial,raw);
-      if (this.moveHistory.size > 96) this.moveHistory.delete(this.moveHistory.keys().next().value);
-      const pending = this.pendingSnapshots.get(event.serial);
-      this.pendingSnapshots.delete(event.serial);
-      if (pending && pending.raw.facelets !== this.state) {
-        this.issue('Cube state mismatch', pending.raw);
-        this.adoptSnapshot(pending.raw);
-        return raw;
-      }
-      this.onMove(Object.freeze({...raw,position:this.position}), before, this.state); this.onState(this.state);
+      this.ingestMove(raw);
     } else if (event.type === 'FACELETS') {
-      if (!Number.isInteger(event.serial) || event.serial < 0 || event.serial > 255) { this.state = null; this.pendingSnapshots.clear(); this.issue('Invalid snapshot sequence'); return; }
+      if (!Number.isInteger(event.serial) || event.serial < 0 || event.serial > 255) { this.reset(); this.issue('Invalid snapshot sequence'); return; }
       try { fromFacelets(event.facelets); } catch { this.issue('Invalid cube state'); return; }
       const diff = this.serial == null ? 0 : (event.serial - this.serial + 256) % 256;
       if (this.state && diff > 128) {

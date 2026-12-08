@@ -212,7 +212,7 @@ export class SmartCubeController {
     const quaternion=normalizeQuaternion(event.quaternion);
     if(!quaternion)return;
     this.latestGyro=quaternion;this.gyroSamples=(this.gyroSamples||0)+1;
-    try {this.preview.orientation(quaternion);} catch { /* Gyro rendering never owns recording. */ }
+    try {this.preview.orientation(quaternion,null,{smooth:true});} catch { /* Gyro rendering never owns recording. */ }
     if(!this.active?.moves.length)return;
     const orientation=this.active.orientation||={schemaVersion:1,reference:{...(this.preview.orientationReference||quaternion)},samples:[]};
     if(at-(orientation.samples.at(-1)?.receivedMonotonic??-Infinity)<ORIENTATION_INTERVAL_MS)return;

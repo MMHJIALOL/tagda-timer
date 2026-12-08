@@ -23,7 +23,7 @@ export function rendererQuaternion(q) { return { x:q.x,y:q.z,z:-q.y,w:q.w }; }
 
 export function orientationTimeline(orientation,moves,duration) {
   if (!orientation?.samples?.length || !moves.length) return undefined;
-  const first=moves[0].receivedMonotonic, span=moves.at(-1).receivedMonotonic-first;
+  const first=moves[0].receivedMonotonic, span=Math.max(...moves.map(move=>move.receivedMonotonic))-first;
   return { ...orientation, timingQuality:'estimated', samples:orientation.samples.map(sample=>({ ...sample,
     timeMs:span>0?Math.max(0,Math.min(duration,(sample.receivedMonotonic-first)/span*duration)):0 })) };
 }
@@ -35,7 +35,16 @@ export function orientationAt(orientation,timeMs) {
   const left=samples[Math.max(0,lo-1)],right=samples[lo];
   if(!right||right.timeMs===left.timeMs)return left.quaternion;
   const fraction=Math.max(0,Math.min(1,(timeMs-left.timeMs)/(right.timeMs-left.timeMs)));
-  // Shortest-path normalized interpolation also handles equivalent q / -q.
-  const sign=['x','y','z','w'].reduce((s,k)=>s+left.quaternion[k]*right.quaternion[k],0)<0?-1:1;
-  return normalizeQuaternion(Object.fromEntries(['x','y','z','w'].map(k=>[k,left.quaternion[k]*(1-fraction)+right.quaternion[k]*fraction*sign])));
+  return interpolateQuaternion(left.quaternion,right.quaternion,fraction);
+}
+
+export function interpolateQuaternion(from,to,fraction) {
+  // Equivalent quaternions can have opposite signs. Follow the shorter arc.
+  const sign=from.x*to.x+from.y*to.y+from.z*to.z+from.w*to.w<0?-1:1;
+  return normalizeQuaternion({
+    x:from.x*(1-fraction)+to.x*fraction*sign,
+    y:from.y*(1-fraction)+to.y*fraction*sign,
+    z:from.z*(1-fraction)+to.z*fraction*sign,
+    w:from.w*(1-fraction)+to.w*fraction*sign,
+  });
 }
