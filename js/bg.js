@@ -317,7 +317,19 @@ export class Background {
     window.addEventListener('focus', () => this.hold('blur', false));
     if (document.hidden) this._holds.add('hidden');
     if (!document.hasFocus()) this._holds.add('blur');
-    window.addEventListener('resize', () => this.resize());
+    // CSS scales the last frame during a window drag. Reallocate the WebGL
+    // buffer once at the final size so it doesn't compete with live layout.
+    let resizeTimer = 0;
+    window.addEventListener('resize', () => {
+      if (!this.gl || this.mode !== 'shader') return;
+      if (!resizeTimer) this.hold('resize', true);
+      clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = 0;
+        this.resize();
+        this.hold('resize', false);
+      }, 100);
+    }, { passive: true });
   }
 
   /* ---------------- gl setup ---------------- */

@@ -197,9 +197,11 @@ const base = process.argv[2] || 'http://127.0.0.1:5186';
     await cached.goto(base);
     await cached.waitForFunction(() => window.tagdatimer?.scramble?.scramble && navigator.serviceWorker.controller);
     await cached.evaluate(async () => {
-      const cache = await caches.open('tagda-v9');
+      const [cacheName] = (await caches.keys()).filter(name => name.startsWith('tagda-v'));
+      const cache = await caches.open(cacheName);
       const current = await (await fetch('/index.html', { cache: 'no-store' })).text();
-      const old = current.replaceAll('?v=176', '?v=175');
+      const version = Number(current.match(/js\/main\.js\?v=(\d+)/)[1]);
+      const old = current.replaceAll(`?v=${version}`, `?v=${version - 1}`);
       await cache.put('/', new Response(old, { headers: { 'Content-Type': 'text/html' } }));
       await cache.put('/index.html', new Response(old, { headers: { 'Content-Type': 'text/html' } }));
       await cache.put('/js/interactive-layout.js', new Response('throw new Error("Stale layout module was loaded");',

@@ -126,17 +126,7 @@ function build() {
   // The Scramble of the Day pill says "Daily" here; syncSotdChip() still owns it.
   $('#btn-daily')?.append(el('span', { class: 'ph-only ph-daily-lbl', text: t('Daily') }));
 
-  /* The digits are set as large as the screen allows for a short time, and a
-     time with a minute in it (seven characters) gets the size that fits. CSS
-     cannot count characters, so the count is handed to it. */
-  const digits = $('#time-main');
   const display = $('#timer-display');
-  const count = () => {
-    const n = digits.textContent.trim().length;
-    if (display.style.getPropertyValue('--ph-chars') !== String(n)) display.style.setProperty('--ph-chars', String(n));
-  };
-  new MutationObserver(count).observe(digits, { childList: true, characterData: true, subtree: true });
-  count();
 
   // Anchor the digits, rather than the combined height of averages and buttons.
   // Keep the rest in normal flow so short screens can scroll to every control.

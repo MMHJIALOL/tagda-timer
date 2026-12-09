@@ -38,6 +38,11 @@ body.layout-custom #dock-bottom, body.layout-custom #tile-float-layer { display:
 body[data-input="virtual"] .layout-content #timer-display {
   font-size: calc(min(var(--timer-size), 5.5vw) * var(--layout-scale, 1));
 }
+@media (max-width: 1220px) {
+  body:not([data-input="virtual"], [data-input="smart"]) .layout-content #timer-display {
+    font-size: min(calc(min(var(--timer-size), 21dvh) * var(--layout-scale, 1)), var(--clock-fit));
+  }
+}
 .layout-content #inspect-readout {
   position: absolute !important; left: 50% !important; top: 50% !important;
 }
@@ -127,6 +132,7 @@ body.layout-custom.inspecting .layout-widget:has(.layout-average),
 body.layout-custom.timing .layout-widget:has(.layout-average) { opacity: 0; pointer-events: none; }
 
 /* Editing is explicit. The content keeps its dimensions when handles disappear. */
+body.layout-editing .cam-hint { display: none; }
 body.layout-editing #layout-canvas {
   background-image: linear-gradient(to right, color-mix(in srgb, var(--accent) 11%, transparent) 1px, transparent 1px),
     linear-gradient(to bottom, color-mix(in srgb, var(--accent) 11%, transparent) 1px, transparent 1px);

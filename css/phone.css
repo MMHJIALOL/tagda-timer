@@ -366,7 +366,7 @@ body.ph #timer-display {
   font-family: var(--font-mono);
   /* 85px on a 390px phone, never more than an eighth of the screen's height,
      and never wider than the screen however many characters the time has. */
-  font-size: min(calc(var(--timer-size) * 1.45), calc((100vw - 2 * var(--phone-gutter)) / (var(--ph-chars, 5) * .58)), 12.5vh);
+  font-size: min(calc(var(--timer-size) * 1.45), calc((100vw - 2 * var(--phone-gutter)) / (var(--clock-chars, 5) * .58 + var(--clock-penalty, 0))), 12.5vh);
   letter-spacing: -.055em; line-height: 1;
 }
 body.ph #timer-avgs {
@@ -437,6 +437,14 @@ body.ph .fmc-zone { order: 3; margin-top: 20px; width: 100%; }
 body.ph.fmc-attempting :is(.ph-recent, #last-actions) { display: none; }
 body.ph.fmc-attempting #app { padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 body.ph #manual-entry input { font-size: 16px; }
+
+@media (max-height: 480px) {
+  body.ph #scramble-zone { margin-top: 2px; }
+  body.ph .ph-net-host { width: 44px; height: 32px; }
+  body.ph:not([data-input="smart"], [data-input="virtual"], .fmc) #timer-core {
+    --ph-clock-space: max(12px, calc(50dvh - var(--ph-stage-top, 250px) - var(--ph-digit-height, 85px) / 2));
+  }
+}
 
 /* ---------------- the recent strip ---------------- */
 .ph-recent { flex: none; padding: 6px 0 0 var(--phone-gutter); }
@@ -520,12 +528,15 @@ body.ph:has(#panel-race:not([hidden])) .ph-recent { visibility: hidden; }
    Times and Train. (Full-screen tools and open sheets place toasts themselves,
    further up this file.) */
 body.ph:not(.recon-open, .xp1-open):not(:has(.sheet)) #toasts { bottom: calc(var(--ph-dock-room) + 4px); }
-/* The support card must leave the tab buttons reachable, just like toasts. */
-body.ph .coffee-nudge { right: var(--phone-gutter); bottom: calc(var(--ph-dock-room) + 4px); }
-/* Save/undo messages must remain readable while the support card is open. */
-body.ph:not(.recon-open, .xp1-open):not(:has(.sheet)):has(.coffee-nudge) #toasts {
-  top: calc(12px + env(safe-area-inset-top)); bottom: auto;
+body.ph .coffee-nudge {
+  position: relative;
+  inset: auto;
+  flex: none;
+  align-self: center;
+  max-width: calc(100% - 2 * var(--phone-gutter));
+  margin-top: 12px;
 }
+body.ph[data-tab]:not([data-tab="timer"]) .coffee-nudge { display: none; }
 /* A toast with nothing to press is something to read, not a lid: taps go
    through it to whatever it is lying over. */
 body.ph .toast:not(:has(button, a)) { pointer-events: none; }
@@ -880,7 +891,7 @@ body.ph .hist-end { padding: 14px 0 8px; font-size: 12px; }
    the button is known), and the digits and the net give up a little more. */
 @media (max-height: 620px) {
   body.ph #timer-core:has(#timer-avgs:not([hidden], .no-avg)) #timer-hint { display: none; }
-  body.ph #timer-display { font-size: min(calc(var(--timer-size) * 1.45), calc((100vw - 2 * var(--phone-gutter)) / (var(--ph-chars, 5) * .58)), 11vh); }
+  body.ph #timer-display { font-size: min(calc(var(--timer-size) * 1.45), calc((100vw - 2 * var(--phone-gutter)) / (var(--clock-chars, 5) * .58 + var(--clock-penalty, 0))), 11vh); }
   .ph-net-host { width: 52px; height: 39px; }
 }
 

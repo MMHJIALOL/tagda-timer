@@ -67,10 +67,10 @@ const ALLOWED = {
 
 const allows = (id, dock) => (ALLOWED[id] || []).includes(dock);
 
-/* The snap system is a pointer-and-space affair: below the mobile breakpoint
-   the rails are two short tiles wedged under the timer and there is no room to
-   drop anything anywhere. The grips are hidden by CSS at the same width. */
-export const tilesEnabled = () => innerWidth > 860;
+/* The compact workspace uses the standard rails while the desktop arrangement
+   is kept in settings for when there is room for it again. */
+const compact = matchMedia('(max-width: 1220px), (max-height: 560px)');
+export const tilesEnabled = () => !compact.matches;
 
 const cfgOf = (settings, id) => ({ ...DEFAULT_TILES[id], ...(settings.tiles?.[id] || {}) });
 
@@ -118,7 +118,7 @@ function insertOrdered(host, node, id) {
  * position on every unrelated settings change.
  */
 export function applyTiles(settings) {
-  if (document.body.classList.contains('layout-custom') && tilesEnabled()) return;
+  if (document.body.classList.contains('layout-custom')) return;
   for (const id of TILE_IDS) {
     const node = $(SEL[id]);
     if (!node) continue;
@@ -335,7 +335,8 @@ function measureChip() {
 function placePreview() {
   const cube = document.getElementById('panel-cube');
   if (!cube) return null;
-  if (cube.dataset.placed === 'true' || getComputedStyle(cube).display === 'none') {
+  const css = getComputedStyle(cube);
+  if (cube.dataset.placed === 'true' || css.display === 'none' || css.position !== 'fixed') {
     return () => {
       const changed = setVars(document.documentElement, {
         '--cube-clear-left': '0px', '--cube-clear-right': '0px',
@@ -662,8 +663,18 @@ export function initTiles({ settings, save, onPlaced }) {
   document.addEventListener('visibilitychange', (e) => { if (document.hidden && drag) onUp(e); });
 
   // A resize can strand a floating tile off screen, and it changes whether the
-  // whole system is available at all.
-  addEventListener('resize', () => { applyTiles(settings); measureLayout(); });
+  // whole system is available at all. Docked tiles already track the grid.
+  compact.addEventListener('change', () => { applyTiles(settings); onPlaced?.(); });
+  let resizeFrame = 0;
+  addEventListener('resize', () => {
+    if (resizeFrame || !tilesEnabled()) return;
+    resizeFrame = requestAnimationFrame(() => {
+      resizeFrame = 0;
+      if (!tilesEnabled()) return;
+      if (layer.childElementCount) applyTiles(settings);
+      else measureLayout();
+    });
+  }, { passive: true });
 
   /* The bar's height also changes without any tile moving — expanding the
      statistics panel is the obvious one — so watch the box itself rather than

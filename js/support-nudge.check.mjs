@@ -6,17 +6,18 @@ import { JSDOM } from 'jsdom';
 import { CONFIG } from './config-table.js';
 
 // Exercise the actual app wiring with persisted storage across simulated visits.
-const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8');
+const main = readFileSync(new URL('./main.js', import.meta.url), 'utf8').replace(/\r\n/g, '\n');
 const source = main.slice(main.indexOf("const COFFEE_KEY ="), main.indexOf('/**\n * Fills over', main.indexOf("const COFFEE_KEY =")));
 const DAY = 86_400_000;
 async function visit(store, { now = 100 * DAY, solves = 2, config = {}, blocked = false, returningVisitor = true } = {}) {
-  const dom = new JSDOM('<body></body>', { pretendToBeVisual: true });
+  const dom = new JSDOM('<body><div id="app"></div></body>', { pretendToBeVisual: true });
   const { document, EventTarget, Event, CustomEvent } = dom.window;
   const timer = new EventTarget();
   const pending = [];
   const settings = { ...Object.fromEntries(Object.entries(CONFIG.support.keys).map(([key, spec]) => [key, spec.def])), ...config };
   const context = vm.createContext({
     document, timer, EventTarget, Event, Date: class extends Date { static now() { return now; } },
+    $: selector => document.querySelector(selector),
     returningVisitor,
     KV: { get: async (key, fallback) => store.get(key) ?? fallback, set: async (key, value) => store.set(key, value) },
     Solves: { count: async () => solves },

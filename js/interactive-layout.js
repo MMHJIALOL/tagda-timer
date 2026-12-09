@@ -61,7 +61,7 @@ export function initInteractiveLayout(app, { busy, ready = () => true, beforeEdi
     app.settings.widgetLayouts?.bases?.[profile], app.settings.widgetLayouts?.manual?.[profile]]);
   const projected = (boxes = saved()) => reprojectLayout(boxes, app.settings.widgetLayouts?.grids?.[profile]
     || { columns: profile === 'tablet' ? 16 : 24, row: 24 }, { columns: grid.columns, row: ROW });
-  const supported = () => innerWidth > 860 && !document.body.matches('.zen, .sotd, .scrambles-only, .fmc');
+  const supported = () => innerWidth > 860 && innerHeight > 560 && !document.body.matches('.zen, .sotd, .scrambles-only, .fmc');
   const primary = () => !busy();
 
   function initial(id) {
@@ -530,7 +530,7 @@ export function initInteractiveLayout(app, { busy, ready = () => true, beforeEdi
     get editing() { return editing; }, get active() { return active; },
     update, refresh: schedule, keydown, reset, resetWidget,
     start() {
-      if (!supported()) { notice(t('Layout editing is available in a desktop or tablet window wider than 860px.')); return; }
+      if (!supported()) { notice(t('Open a larger timer window to edit the layout.')); return; }
       if (!primary()) { notice(t('Finish the current attempt before editing the layout.')); return; }
       beforeEdit(); app.setSetting('interactiveResizing', true); update();
       entries.get('timer')?.grip.focus({ preventScroll: true });

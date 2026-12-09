@@ -1141,7 +1141,7 @@ body:has(#timer-display.state-running) #goal-line { opacity: 0; }
    needed a second copy of its own name in the markup. */
 #btn-menu { display: none; }
 
-@media (max-width: 860px) {
+@media (max-width: 860px), (max-height: 560px) {
   #topbar { position: relative; }
   /* The icon row it stands in for is what used to carry `margin-left: auto`,
      and that row is display:none down here -- so the button that replaced it
@@ -5105,6 +5105,169 @@ body.swiping .ph-swipe { opacity: 1; visibility: visible; transition: opacity 14
    the line under it; the top of the screen dims. */
 body.swiping :is(#timer-avgs, #last-actions, #timer-hint, #last-row, .pb-marquee) { opacity: 0; transition: opacity 140ms var(--ease); }
 body.swiping :is(#topbar, #scramble-zone) { opacity: .25; transition: opacity 140ms var(--ease); }
+
+/* Fit the clock to its column, including long times and the penalty suffix. */
+#timer-display {
+  --clock-fit: calc((100cqw - 12px) / (max(5, var(--clock-chars, 5)) * .60 + var(--clock-penalty, 0)));
+}
+body:not(.ph, .layout-custom, .zen, .sotd, .fmc, [data-input="virtual"], [data-input="smart"]) #timer-zone {
+  container-type: inline-size;
+}
+body:not(.ph, .layout-custom, .zen, .sotd, .fmc, [data-input="virtual"], [data-input="smart"]) #timer-display {
+  font-size: min(var(--timer-size), var(--clock-fit));
+}
+@media (width > 1220px) and (height > 560px) {
+  body:not(.layout-custom, .zen, .sotd, .fmc, [data-input="virtual"], [data-input="smart"]) #timer-core {
+    left: var(--timer-left, 50%);
+  }
+  body:not(.layout-custom, .zen, .sotd, .fmc, [data-input="virtual"], [data-input="smart"]) #timer-avgs {
+    max-width: calc(100cqw - 12px);
+  }
+}
+
+/* Keep the preview in a grid cell beside the timer. The stage shares its
+   tracks with the app, so the history and stats start below both of them. */
+@media (640px < width <= 1220px), (width > 640px) and (max-height: 560px) {
+  body:not(.ph, .layout-custom, .zen, .sotd, .scrambles-only) {
+    #app {
+      --preview-track: min(calc(118px * var(--cube-scale) + 16px), 25%, calc(24dvh + 16px));
+      grid-template: auto auto minmax(min-content, 1fr) auto / var(--preview-track) repeat(2, minmax(0, 1fr)) var(--preview-track);
+      gap: clamp(8px, 1.3dvh, 14px);
+      padding: clamp(8px, 1.3dvh, 14px);
+      overflow-x: hidden;
+      overflow-y: auto;
+    }
+    #topbar {
+      grid-area: 1 / 1 / 2 / -1;
+      position: relative;
+      z-index: 26;
+    }
+    #scramble-zone { grid-area: 2 / 1 / 3 / -1; }
+    #stage {
+      grid-area: 3 / 1 / 5 / -1;
+      grid-template: subgrid / subgrid;
+    }
+    #timer-zone {
+      grid-area: 1 / 1 / 2 / -1;
+      min-height: clamp(126px, 33dvh, 290px);
+    }
+    &:not(.no-cube, [data-input="virtual"], [data-input="smart"]) #timer-zone {
+      grid-column: 2 / 4;
+    }
+    &:not([data-input="virtual"], [data-input="smart"]) #timer-zone {
+      justify-content: flex-start;
+    }
+    &:not([data-input="virtual"], [data-input="smart"]) #timer-core {
+      --center-clock-in-flow: 1;
+      position: relative;
+      inset: auto;
+      top: var(--compact-clock-offset, 0px);
+      transform: none;
+      width: 100%;
+      padding-block: 8px;
+    }
+    &:not([data-input="virtual"], [data-input="smart"]) #timer-display {
+      font-size: min(var(--timer-size), var(--clock-fit), 21dvh);
+    }
+    &:not([data-input="virtual"], [data-input="smart"]) #inspect-readout {
+      position: absolute;
+      top: var(--compact-clock-line, 50%);
+    }
+    &:not([data-input="virtual"], [data-input="smart"]) #inspect-num {
+      font-size: min(22cqw, 24dvh, 16rem);
+    }
+    &:not([data-input="virtual"], [data-input="smart"]) #timer-avgs:not([hidden]) {
+      position: static;
+      display: flex;
+      transform: none;
+      width: 100%;
+      margin-top: 2px;
+      column-gap: clamp(8px, 3cqw, 20px);
+    }
+    &:not([data-input="virtual"], [data-input="smart"]) #timer-avgs > span > i {
+      font-size: clamp(1rem, 5cqw, 2.1rem);
+    }
+    :is(#phase-live, #relay-now, #bld-panel) {
+      position: static;
+      transform: none;
+      max-width: 100%;
+      margin-inline: auto;
+    }
+    #sidebar {
+      grid-area: 2 / 3 / 3 / -1;
+      padding-bottom: 0;
+    }
+    #sidebar-right { grid-area: 2 / 1 / 3 / 3; }
+    :is(#sidebar, #sidebar-right) {
+      display: flex;
+      height: clamp(144px, 28dvh, 320px);
+    }
+    #stage[data-left="off"] #sidebar-right,
+    #stage[data-right="off"] #sidebar {
+      grid-column: 1 / -1;
+    }
+    #stage:has(#panel-stats[data-collapsed="false"]) :is(#sidebar, #sidebar-right) {
+      display: flex;
+      height: clamp(144px, 28dvh, 320px);
+    }
+    #stage[data-left="on"]:has(#panel-stats[data-collapsed="false"]) #sidebar-right {
+      grid-column: 1 / 3;
+    }
+    #app #panel-stats[data-collapsed="true"] .stats-peek {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    #app #panel-stats[data-collapsed="false"] .stats-peek { display: none; }
+    #panel-stats #stats-body { display: grid; }
+    &:is(.focus, .inspecting, .timing) #metro { display: none; }
+    &:not(.no-cube, [data-input="virtual"], [data-input="smart"]) #panel-cube {
+      grid-area: 3 / 4 / 4 / -1;
+      place-self: center;
+      position: relative;
+      inset: auto !important;
+      display: flex;
+      width: min(calc(118px * var(--cube-scale)), calc(100% - 16px), 24dvh);
+    }
+    #cube-holder {
+      height: auto;
+      aspect-ratio: 1;
+    }
+    #creator-chip { display: none; }
+    :is(#metro, #mascot) {
+      position: relative;
+      inset: auto !important;
+      grid-column: span 2;
+      justify-self: center;
+      max-width: 100%;
+      cursor: default;
+    }
+    #metro-grip { cursor: default; }
+    .coffee-nudge {
+      position: relative;
+      inset: auto;
+      grid-column: 1 / -1;
+      justify-self: end;
+    }
+    #scramble-zone { padding-top: 0; }
+    #scramble-wrap { width: 100%; }
+    .scramble { padding: 8px 12px; }
+  }
+}
+@media (640px < width <= 860px), (width > 640px) and (max-height: 560px) {
+  body:not(.ph, .layout-custom, .zen, .sotd, .scrambles-only) {
+    #topbar { flex-wrap: nowrap; }
+    .topbar-center {
+      order: 0;
+      flex: 1 1 auto;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+  }
+}
+@media (width > 640px) and (max-height: 560px) {
+  body:not(.ph, .layout-custom, .zen, .sotd, .scrambles-only) .scramble {
+    font-size: min(calc(clamp(1.15rem, 2.45vw, 1.95rem) * var(--scramble-scale)), 5dvh);
+  }
+}
 
 @media (prefers-reduced-motion: reduce) {
   .ph-swipe, .ph-sw-dir { transition: none !important; }

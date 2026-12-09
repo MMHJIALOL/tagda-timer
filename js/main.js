@@ -767,15 +767,6 @@ async function init() {
   previewBooted = true;
   syncPreviewCube();
 
-  window.addEventListener('resize', debounce(() => {
-    applyTheme(app.settings);
-    sizeRing();
-    // Belt and braces alongside the ResizeObserver below: this covers the
-    // common case even where ResizeObserver is missing or throttled.
-    fitScrambleToLine($('#scramble-text'));
-    bldFit();
-  }, 120));
-
   watchScrambleWidth();
   sizeRing();
 
@@ -1513,17 +1504,26 @@ function watchScrambleWidth() {
   const box = $('#scramble-wrap');
   if (!node || !box) return;
 
-  // The fit changes how tall the scramble is, which is exactly the number
-  // bldFit measures against — so it re-measures on the same beat.
-  const refit = debounce(() => { fitScrambleToLine(node); bldFit(); }, 60);
+  let frame = 0, fittedWidth = 0;
+  const refit = () => {
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      fittedWidth = box.offsetWidth;
+      fitScrambleToLine(node);
+      bldFitOnce();
+    });
+  };
   if (typeof ResizeObserver === 'function') {
-    // Observing the wrapper, not the text: the text's own width is an output of
-    // the fit, so watching it would feed the observer its own result.
-    new ResizeObserver(refit).observe(box);
+    // A height change from fitting the text doesn't need a second fit.
+    new ResizeObserver(([entry]) => {
+      const width = entry.borderBoxSize?.[0]?.inlineSize ?? box.offsetWidth;
+      if (Math.round(width) !== fittedWidth) refit();
+    }).observe(box, { box: 'border-box' });
   }
   // A multi-line scramble is fitted to the window's height, which the box's
   // width never hears about.
-  addEventListener('resize', refit);
+  addEventListener('resize', refit, { passive: true });
   /* `loadingdone`, not `document.fonts.ready`. Reading `.ready` when the fonts
      have already arrived makes Chrome update style and layout on the spot to
      see whether the answer is still true — a forced reflow, 74ms of the boot on
@@ -1547,22 +1547,28 @@ function watchScrambleWidth() {
 function fitScrambleToLine(node) {
   if (!node) return;
   node.style.fontSize = '';
-  node.classList.remove('oneline', 'wrapped');
   /* A phone sets the scramble at one size in a card and lets it wrap,
      balanced (css/phone.css); squeezing it onto one line there is unreadable.
      Only a very long one (a 7x7, a megaminx) is made smaller, to stay clear of
      the clock. */
-  if (isPhone()) { fitScrambleHeight(node); return; }
   // Scrambles with real line breaks in them (megaminx, multi-blind) mean it.
-  if (node.classList.contains('multiline')) { fitScrambleHeight(node); return; }
+  if (isPhone() || node.classList.contains('multiline')) {
+    node.classList.remove('oneline', 'wrapped');
+    fitScrambleHeight(node);
+    return;
+  }
   /* A hold is a sentence standing in for a scramble, and the whole of this
      function is about packing notation onto one line. Left to run on prose it
      shrinks a message to fit a width it was never meant to fill, so a screen
      whose only content is that message ends up whispering it. */
-  if (node.classList.contains('race-hold')) return;
+  if (node.classList.contains('race-hold')) {
+    node.classList.remove('oneline', 'wrapped');
+    return;
+  }
 
   // `oneline` is nowrap, so scrollWidth is the true width of the whole
   // scramble set as a single line — the number the rest of this needs.
+  node.classList.remove('wrapped');
   node.classList.add('oneline');
   const base = parseFloat(getComputedStyle(node).fontSize) || 16;
   const box = node.clientWidth;
@@ -1638,6 +1644,20 @@ function wireTimer() {
   const pace = $('#pace-ghost');
   const paceFill = $('#pace-fill');
 
+  // Character count stays constant through most ticks. Resize only when the
+  // displayed time gains a digit or a penalty adds to its width.
+  const fitDigits = () => {
+    for (const [key, value] of [
+      ['--clock-chars', main.textContent.trim().length],
+      ['--clock-penalty', pen.textContent ? 1 : 0],
+    ]) {
+      if (display.style.getPropertyValue(key) !== String(value)) display.style.setProperty(key, value);
+    }
+  };
+  const digitsObserver = new MutationObserver(fitDigits);
+  for (const node of [main, pen]) digitsObserver.observe(node, { childList: true, characterData: true, subtree: true });
+  fitDigits();
+
   /* Above the phone breakpoint the timer is pinned to the middle of the
      viewport, which knows nothing about how tall the bar and the scramble
      above it are. On an iPad the bar wraps, a big scramble wraps, and its
@@ -1646,15 +1666,42 @@ function wireTimer() {
      collapses the scramble row on the press, and the digits must not follow. */
   const core = $('#timer-core');
   const zone = $('#scramble-zone');
+  const timerZone = $('#timer-zone');
+  const appRoot = $('#app');
+  const place = (style, name, value) => {
+    const px = `${Math.round(value)}px`;
+    if (style.getPropertyValue(name) !== px) style.setProperty(name, px);
+  };
   const placeTimer = () => {
     if (document.body.classList.contains('layout-custom')) return;
+    const css = getComputedStyle(core);
+    if (css.getPropertyValue('--center-clock-in-flow') === '1') {
+      const track = timerZone.getBoundingClientRect();
+      // Aim for the viewport midpoint, then keep the clock and its controls
+      // inside their row when the header or rails use more of the height.
+      const line = display.offsetTop + display.offsetHeight / 2;
+      const target = innerHeight / 2 - track.top - appRoot.scrollTop - line;
+      const offset = Math.max(0, Math.min(target, track.height - core.offsetHeight));
+      place(core.style, '--compact-clock-offset', offset);
+      place(core.style, '--compact-clock-line', line);
+      return;
+    }
+    if (css.position !== 'fixed') return;
+    const track = timerZone.getBoundingClientRect();
+    place(core.style, '--timer-left', track.left + track.width / 2);
     if (timer.state !== 'idle' && timer.state !== 'cooldown') return;
     const top = Math.max(innerHeight / 2, zone.getBoundingClientRect().bottom + core.offsetHeight / 2 + 12);
-    document.documentElement.style.setProperty('--timer-top', `${Math.round(top)}px`);
+    place(core.style, '--timer-top', top);
   };
+  // ResizeObserver places the clock before paint, including after a scramble
+  // wraps or the panel heights change. A viewport-only change also needs a pass.
   const placeRO = new ResizeObserver(placeTimer);
-  for (const n of [$('#topbar'), zone, core]) placeRO.observe(n);
-  addEventListener('resize', placeTimer);
+  for (const n of [appRoot, $('#topbar'), zone, core, timerZone]) placeRO.observe(n);
+  addEventListener('resize', () => {
+    if (!ring.classList.contains('on')) return;
+    sizeRing();
+    ringRect.style.strokeDasharray = ringLen;
+  }, { passive: true });
 
   timer.addEventListener('state', (e) => {
     const st = e.detail.state;
@@ -1701,7 +1748,7 @@ function wireTimer() {
     document.body.classList.toggle('holding', st === 'holding');
     document.body.classList.toggle('armed', st === 'ready');
     document.body.classList.toggle('timing', st === 'running');
-    if (virtualLive() && (st === 'inspecting' || st === 'running')) $('#app').scrollTop = 0;
+    if ((st === 'inspecting' || st === 'running') && (!isPhone() || virtualLive())) $('#app').scrollTop = 0;
     if (st === 'running' || st === 'idle') delete document.body.dataset.inspBand;
     updateHoldBar(st);
     metroExternal(st === 'running' && app.settings.metronome ? app.settings.metronomeBpm : 0);
@@ -2075,7 +2122,7 @@ function wireSupportNudge(returningVisitor = false) {
       el('div', { class: 'cam-hint-row' },
         el('button', { class: 'btn primary', text: t('☕ Buy me a coffee'), onclick: () => { answer(); openPanel('About', 'buildAbout', undefined, app); } }),
         el('button', { class: 'ghost-btn sm', text: t('Not now'), onclick: answer })));
-    document.body.append(card);
+    $('#app').append(card);
   };
   // Counted now, during boot, before this load's own first solve can land.
   Promise.all([KV.get(COFFEE_KEY, 0), KV.get(COFFEE_ASKED_KEY, false), Solves.count(), KV.get(COFFEE_VISITS_KEY, 0), KV.get(COFFEE_CAMPAIGN_KEY, false)]).then(([at, asked, solves, savedVisits, seen]) => {
@@ -3846,13 +3893,25 @@ function renderHistory() {
 /* The panel gets narrower when the window does, or when the sidebar slider is
    dragged — so how many columns fit is re-measured then too, not only when a
    solve lands. */
-const remeasureHistory = debounce(() => requestAnimationFrame(syncHistFit), 150);
-window.addEventListener('resize', remeasureHistory, { passive: true });
+let historyFitFrame = 0;
+const remeasureHistory = () => {
+  if (historyFitFrame) return;
+  historyFitFrame = requestAnimationFrame(() => {
+    historyFitFrame = 0;
+    syncHistFit();
+  });
+};
 
 /** Grow the window when the scroll reaches the oldest row on screen. */
 function wireHistoryScroll() {
   const list = $('#hist-list');
   if (!list) return;
+  let width = 0;
+  new ResizeObserver(([entry]) => {
+    if (entry.contentRect.width === width) return;
+    width = entry.contentRect.width;
+    if (width) remeasureHistory();
+  }).observe(list);
   list.addEventListener('scroll', () => {
     const n = app.solves.length;
     if (histShown >= n) return;
@@ -6726,11 +6785,10 @@ function wireChrome() {
   $('#btn-about').addEventListener('click', () => openPanel('About', 'buildAbout', undefined, app));
   $('#btn-open-history').addEventListener('click', () => openPanel(t('All solves'), 'buildHistory', { wide: true }, app));
 
-  /* Mobile topbar menu. The panel is the icon row itself (see the CSS at the
+  /* Compact topbar menu. The panel is the icon row itself (see the CSS at the
      bottom of components.css), so there is nothing to build here — only the
      three ways it should close: picking something, pressing Escape, or
-     touching anything else. Above 860px the button is display:none and none
-     of this can fire. */
+     touching anything else. */
   const menuBtn = $('#btn-menu');
   const menuRow = $('#topbar-right');
   const closeMenu = () => {
@@ -6915,7 +6973,8 @@ function wireChrome() {
 
   wireMascot();
   // Same window as the algorithm library's, built by the same module.
-  const metro = mountMetro(app.settings, persist);
+  const metro = mountMetro(app.settings, persist, $('#app'));
+  app.layoutEditor.refresh();
   app.applyMetro = metro.apply;
 }
 
@@ -6970,6 +7029,7 @@ function wireMascot() {
   };
 
   const mascotDrag = makeDraggable(box, {
+    enabled: () => getComputedStyle(box).position === 'fixed',
     get: () => app.settings.mascotPos,
     set: (pos) => { app.settings.mascotPos = pos; persist(); },
     ignore: t('#mascot-bar button'),

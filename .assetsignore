@@ -27,6 +27,7 @@ tools/verify-smart-cube-connection-ui.cjs
 
 # Interactive layout regression checks are source-only.
 tools/verify-interactive-layout.cjs
+tools/verify-split-screen.cjs
 tools/verify-virtual-cube.cjs
 js/layout-grid.check.mjs
 audit-qa

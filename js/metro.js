@@ -2,10 +2,8 @@ import { t } from './i18n.js';
 /* ===========================================================
    Tagda Timer — the floating metronome window
 
-   It builds its own DOM and mounts on <body>, because it belongs on more than
-   one page: the timer, and the algorithm library, which is where you actually
-   sit and drill a case to a beat. Markup in one page's HTML would have meant
-   the same widget maintained twice.
+   The timer can place the window in its layout. The algorithm library mounts
+   the same window on <body> while you drill a case to a beat.
 
    One audio clock, two reasons to be ticking — this window's Start/Stop, and
    the timer page's solve-time click (Timer › Metronome). Both route through
@@ -41,9 +39,10 @@ export function metroExternal(bpm) { external = bpm || 0; sync(); }
  *
  * @param {object} settings   the live settings object (metroOpen/metroPos/metronomeBpm)
  * @param {() => void} save   persist that object
+ * @param {HTMLElement} host   parent for the window
  * @returns {{apply: () => void}}  re-read the settings onto the window
  */
-export function mountMetro(settings, save) {
+export function mountMetro(settings, save, host = document.body) {
   S = settings;
   if (document.getElementById('metro')) return { apply: () => {} };
 
@@ -73,7 +72,7 @@ export function mountMetro(settings, save) {
     range,
     play,
   );
-  document.body.append(box);
+  host.append(box);
 
   beatTo = (beat) => {
     const i = beat % BEATS;
@@ -87,6 +86,7 @@ export function mountMetro(settings, save) {
 
   const drag = makeDraggable(box, {
     handle: '#metro-grip',
+    enabled: () => getComputedStyle(box).position === 'fixed',
     get: () => S.metroPos,
     set: (pos) => { S.metroPos = pos; save(); },
   });
