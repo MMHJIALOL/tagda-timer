@@ -280,15 +280,39 @@ const runs=s=>section==='all'||section===s;
      await net.setProgress({status:'done'},1);await net.submitResult({timeMs:12000},1);return paths;
     });assert.deepEqual(paths,['rooms/QA/rounds/1/progress/qa','rooms/QA/rounds/1/results/qa']);
    });
-   await check('SOTD progress failure preserves the result and its original submission target',async()=>{
+   await check('SOTD ignores an FMC DNF and preserves a timed result despite a progress failure',async()=>{
     const r=await page.evaluate(async()=>{
      const {Daily}=await import('/js/daily.js');const d=new Daily({settings:{event:'333'},solves:[]});
      const at={dayKey:'123',event:'333',uid:'qa'};let submitted=null;
-     d.snap={signedIn:true,scramble:'R U',dayId:'2026-10-10'};d.attempting=true;
+     d.snap={signedIn:true,event:'333',scramble:'R U',dayId:'2026-10-10'};d.attempting=true;
      d.net={target:()=>at,setProgress:async()=>{throw Error('progress failure');},submitResult:async(result,target)=>{submitted={result,target};},unlockResults(){}};
      d._changed=()=>{};d._retry=fn=>fn();d._name=()=> 'QA';d._looksSuspect=()=>false;d._noteAttempt=()=>{};
-     await d.onSolveRecorded({id:'qa',scramble:'R U',timeMs:12340,penalty:'none'});return submitted;
-    });assert.equal(r.result.timeMs,12340);assert.deepEqual(r.target,{dayKey:'123',event:'333',uid:'qa'});
+     await d.onSolveRecorded({id:'fmc-dnf',event:'333fm',scramble:'R U',timeMs:12340,penalty:'DNF'});
+     const afterFmc = {submitted, attempting:d.attempting};
+     await d.onSolveRecorded({id:'qa',event:'333',scramble:'R U',timeMs:12340,penalty:'none'});
+     return {afterFmc, ...submitted};
+    });assert.deepEqual(r.afterFmc,{submitted:null,attempting:true});assert.equal(r.result.timeMs,12340);assert.deepEqual(r.target,{dayKey:'123',event:'333',uid:'qa'});
+   });
+   await check('Opening SOTD from Fewest Moves uses a timed session and preserves the FMC draft',async()=>{
+    await page.evaluate(async()=>{
+     await tagdatimer.setEvent('333fm');
+     const {getDaily}=await tagdatimer.dailyModule();
+     const d=getDaily(tagdatimer);
+     d.connect=async()=>{};
+     d.ownResultKnown=async()=>{};
+    });
+    await page.evaluate(()=>tagdatimer.setCustomScrambles(['R U']));
+    await page.locator('.fmc-start').click();
+    await page.locator('#fmc-notes').fill('Practice draft');
+    await page.locator('#btn-daily').click();
+    await page.locator('body.sotd #sotd-exit').waitFor({state:'visible'});
+    assert.equal(await page.evaluate(()=>tagdatimer.settings.event),'333');
+    await page.locator('#fmc-zone').waitFor({state:'hidden'});
+    await page.locator('#sotd-exit').click();
+    await page.evaluate(()=>tagdatimer.setEvent('333fm'));
+    await page.locator('#fmc-notes').waitFor({state:'visible'});
+    assert.equal(await page.locator('#fmc-notes').inputValue(),'Practice draft');
+    await page.evaluate(async()=>{await tagdatimer.clearCustomScrambles();await tagdatimer.setEvent('333');});
    });
    await check('Local race: two peers, shared scramble, result privacy, penalty and leave',async()=>{
     await page.evaluate(async()=>{tagdatimer.setSetting('racePrefer','local');window.qaRace=(await tagdatimer.raceModule()).getRace(tagdatimer);await qaRace.join('AUDITCHECK',{name:'QA One'});});

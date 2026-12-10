@@ -27,6 +27,19 @@
             "race":         { ".validate": "!newData.exists() || newData.isBoolean()" },
             "virtualTurns": { ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() % 1 === 0" },
             "roomId":       { ".validate": "!newData.exists() || (newData.isString() && newData.val().length <= 16)" },
+            "fmcMoves":     { ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() % 1 === 0" },
+            "fmcSolution":  { ".validate": "newData.isString()" },
+            "fmcNotes":     { ".validate": "newData.isString()" },
+            "relay": {
+              ".validate": "newData.hasChildren()",
+              "$leg": {
+                ".validate": "newData.hasChildren(['event', 'scramble'])",
+                "event": { ".validate": "newData.isString() && newData.val().length <= 24" },
+                "scramble": { ".validate": "newData.isString() && newData.val().length <= 2000" },
+                "splitMs": { ".validate": "newData.isNumber() && newData.val() >= 0" },
+                "$other": { ".validate": false }
+              }
+            },
             "bld":          { ".validate": true },
             "phases":       { ".validate": true },
             "smartCube": {".validate": "newData.hasChildren(['schemaVersion', 'captureId', 'completeness']) && newData.child('schemaVersion').val() === 1 && newData.child('captureId').val() === $id"},
@@ -52,11 +65,16 @@
             "order":     { ".validate": "!newData.exists() || newData.isNumber()" },
             "race":      { ".validate": "!newData.exists() || newData.isBoolean()" },
             "virtual":   { ".validate": "!newData.exists() || newData.isBoolean()" },
+            "relay": {
+              ".validate": "newData.hasChildren()",
+              "$leg": { ".validate": "newData.isString() && newData.val().length <= 24" }
+            },
             "goal": {
               ".validate": "newData.hasChildren(['value', 'stat'])",
               "value": { ".validate": "newData.isNumber() && newData.val() > 0" },
               "stat":  { ".validate": "newData.isString() && newData.val().matches(/^(single|ao5|ao12)$/)" },
               "hitAt": { ".validate": "newData.isNumber()" },
+              "moves": { ".validate": "newData.isBoolean()" },
               "$other": { ".validate": false }
             },
             "$other":    { ".validate": false }

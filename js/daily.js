@@ -931,8 +931,8 @@ export class Daily extends EventTarget {
   async onSolveRecorded(solve) {
     const scramble = this.currentScramble();
     if (!this.attempting || !this.snap?.scramble || !scramble) return;
-    // Only a solve of TODAY's scramble counts — guards the small window where
-    // the event or the day could have moved on mid-attempt.
+    // A solve belongs to both the event and the scramble currently being watched.
+    if (solve.event !== this.snap.event) return;
     if (String(solve.scramble || '').trim() !== String(scramble).trim()) return;
 
     /* Where this solve belongs, pinned before the first await: the progress

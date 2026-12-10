@@ -284,6 +284,12 @@ async function enterSotd() {
     return;
   }
   const ctl = mod.getDaily(app);
+  // The daily boards rank timed solves. Keep any open FMC draft in its own session.
+  if (movesMode()) {
+    const events = mod.sotdEvents();
+    const event = events.includes('333') ? '333' : events[0];
+    await app.switchSession(sessionFor(event, false).id);
+  }
   const intro = loadSotdIntro().catch(err => { console.warn('[sotd] intro could not load', err); return null; });
   let closed = false;
   const connect = () => ctl.connect().then(async () => {
@@ -303,6 +309,7 @@ async function enterSotd() {
   closeDrawer();
   timer.reset();
   ctl.engage();
+  syncFmc();
   syncInputMode();
 
   ui.openSotd(app, ctl, {
@@ -313,6 +320,7 @@ async function enterSotd() {
          never be a way to put the main scramble back for another go. */
       pendingMisfire?.dismiss();
       ctl.disengage();
+      syncFmc();
       syncInputMode();
       refit();
       syncSotdChip();
@@ -5905,12 +5913,12 @@ const FMC_HOOKS = {
 
 /** Show the workspace for 333fm, put it away for everything else. */
 async function syncFmc() {
-  const on = movesMode();
-  if (!on && !_fmc) { document.body.classList.remove('fmc', 'fmc-attempting'); return; }
+  const canShow = () => movesMode() && !dailyCtl()?.engaged;
+  if (!canShow() && !_fmc) { document.body.classList.remove('fmc', 'fmc-attempting'); return; }
   try { await loadFmcModule(); }
   catch (err) { return lazyFailed(t('the Fewest Moves workspace'), err); }
   // The user can change event while the first module import is pending.
-  await _fmc.getFmc(app, FMC_HOOKS).sync(movesMode());
+  await _fmc.getFmc(app, FMC_HOOKS).sync(canShow());
   updateHint();
 }
 
