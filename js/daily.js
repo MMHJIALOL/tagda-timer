@@ -133,6 +133,7 @@ export class Daily extends EventTarget {
     this.app = app;
     this.net = null;
     this.snap = null;
+    this.connectionError = false;
     this.eventId = sotdEligible(app.settings.event) ? app.settings.event : (sotdEvents()[0] || '333');
 
     /**
@@ -201,21 +202,27 @@ export class Daily extends EventTarget {
   get revealed() { return this.submittedToday; }
 
   async connect() {
-    if (this.net) return;
     if (this._connecting) return this._connecting;
+    if (this.net) return;
+    this.connectionError = false;
+    this._changed();
     this._connecting = (async () => {
       if (!cloudAvailable()) throw new Error('no-config');
       const net = new DailyTransport();
       await net.init();
+      this._authUnsub = await onAuthChange((user) => net.setUser(user));
       this.net = net;
       net.addEventListener('day', (e) => this._onDay(e.detail));
       // Its own event, so a message arriving redraws the chat and not the board.
       net.addEventListener('chat', () => this.dispatchEvent(new CustomEvent('chat')));
-      this._authUnsub = await onAuthChange((user) => net.setUser(user));
       net.watch(this.eventId);
       // Whatever you solved today before opening this panel still counts.
       this.pushCount();
-    })().finally(() => { this._connecting = null; });
+    })().catch(err => {
+      this.connectionError = true;
+      this._changed();
+      throw err;
+    }).finally(() => { this._connecting = null; });
     return this._connecting;
   }
 
@@ -750,6 +757,8 @@ export class Daily extends EventTarget {
 
   /** Which of the window's states this is, for the UI to say so out loud. */
   status() {
+    if (this.connectionError) return 'connection-error';
+    if (!this.snap) return 'connecting';
     if (!this.snap?.signedIn) return 'signed-out';
     if (this.submittedToday) return 'done';
     if (this.removal?.final && this._resultChecked) return 'removed';
@@ -818,6 +827,8 @@ export class Daily extends EventTarget {
 
   /** The line that stands in for the scramble when there is nothing to solve. */
   holdText() {
+    if (this.connectionError) return t('Could not open {what} — check your connection and try again', { what: t('the Scramble of the Day') });
+    if (!this.snap) return t('Loading…');
     if (!this.snap?.signedIn) return t('Sign in to be given today’s scramble');
     if (this.submittedToday) return t('You have already done today’s scramble — come back after the reset');
     // Banned (bans/, ADMIN.md): the rules would refuse the time, so it is not offered.
@@ -903,7 +914,7 @@ export class Daily extends EventTarget {
        "already done" line that replaced the scramble. */
     if (this._held || this._switching || (this.onBackup && !this.backupScramble)) return true;
     if (this.removal && (this.removal.final || !this.onBackup)) return true;
-    return this.submittedToday;
+    return !this._resultChecked || this.submittedToday;
   }
 
   onTimerState(state) {

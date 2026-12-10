@@ -42,22 +42,8 @@ import { toast } from './toast.js';
 import { isPhone, onPhoneChange } from './phone.js';
 import { openSheet, sheetRows, closeAllSheets } from './sheet.js';
 import { createMovePad } from './movepad.js';
+import { loadWidgetStyle } from './widget-style.js';
 import { createCubePlayback } from './cube-playback.js';
-
-/* The panel's own stylesheet, fetched on the first open — most sessions never
-   come in here. The version query is read off a sheet index.html already asked
-   for, so a cache-busting deploy cannot leave this one behind. */
-function loadCss() {
-  if (document.querySelector('link[data-xp1]')) return;
-  const v = document.querySelector('link[rel="stylesheet"][href*="?v="]')
-    ?.getAttribute('href')?.match(/\?v=([^&"]+)/)?.[1];
-  const url = new URL('../css/xplus1.css', import.meta.url).href;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet';
-  link.href = v ? `${url}?v=${v}` : url;
-  link.dataset.xp1 = '1';
-  document.head.append(link);
-}
 
 /* twisty-player, loaded the same way the scramble preview and the
    reconstruction workbench load it: local mirror first so it works offline,
@@ -204,12 +190,16 @@ function applyFrame() {
    ========================================================= */
 
 async function loadSettings() {
-  try {
-    const saved = await KV.get('xp1Settings', {});
-    S.settings = { ...DEFAULTS, ...(saved || {}) };
-  } catch { S.settings = { ...DEFAULTS }; }
-  try { S.history = (await KV.get(HIST_KEY, [])) || []; } catch { S.history = []; }
+  const [saved, history] = await Promise.all([
+    KV.get('xp1Settings', {}).catch(() => null),
+    KV.get(HIST_KEY, []).catch(() => null),
+  ]);
+  S.settings = { ...DEFAULTS, ...saved };
+  S.history = history || [];
 }
+
+let settingsReady;
+export const prepareXp1 = () => (settingsReady ??= loadSettings());
 
 function setSetting(key, value) {
   S.settings[key] = value;
@@ -465,7 +455,7 @@ function render() {
 }
 
 function renderTop() {
-  ui.scrambleEcho.textContent = S.scramble || t('no scramble yet');
+  ui.scrambleEcho.textContent = S.scramble || (ui.newBtn.disabled ? t('Loading…') : t('no scramble yet'));
   ui.scrambleEcho.classList.toggle('empty', !S.scramble);
   // Never rewrite the box under somebody who is still typing in it.
   if (document.activeElement !== ui.scrambleBox) ui.scrambleBox.value = S.scramble;
@@ -869,7 +859,10 @@ function recordAttempt() {
    Scrambles
    ========================================================= */
 
+let scrambleRequest = 0;
+
 async function nextScramble() {
+  const request = ++scrambleRequest;
   let text = '';
   if (S.settings.scrambleSource === 'timer' && getTimerScramble) {
     text = getTimerScramble() || '';
@@ -877,10 +870,17 @@ async function nextScramble() {
   if (!text) {
     if (!queue) { queue = new ScrambleQueue(2); queue.setContext('333', 'wca', {}); }
     ui.newBtn.disabled = true;
+    renderTop();
     try { text = (await queue.next())?.scramble || ''; }
-    finally { ui.newBtn.disabled = false; }
+    catch (err) {
+      if (request === scrambleRequest) toast(t('Couldn’t make a scramble. Tap to retry.'), { kind: 'bad' });
+      console.warn('[xp1] could not generate scramble', err);
+      return;
+    } finally {
+      if (request === scrambleRequest) { ui.newBtn.disabled = false; renderTop(); }
+    }
   }
-  setScramble(text);
+  if (request === scrambleRequest && xp1Open()) setScramble(text);
 }
 
 function setScramble(text) {
@@ -888,6 +888,8 @@ function setScramble(text) {
   if (clean === null) { toast('That scramble has a move I cannot read', { kind: 'bad' }); return false; }
   const start = applyAlg(SOLVED, clean);
   if (!start) { toast('That scramble has a move I cannot read', { kind: 'bad' }); return false; }
+  ++scrambleRequest;
+  ui.newBtn.disabled = false;
   S.scramble = clean;
   S.state = start.state;
   S.raw = null;
@@ -1853,8 +1855,7 @@ export async function openXp1({ scramble = '', timerScramble = null, onExit = nu
   library = lib;
   if (!host) {
     await (initTask ??= (async () => {
-      loadCss();
-      await loadSettings();
+      await Promise.all([loadWidgetStyle('xplus1'), prepareXp1()]);
       build();
       wireTimer();
     })().catch(err => { initTask = null; throw err; }));
@@ -1875,7 +1876,7 @@ export async function openXp1({ scramble = '', timerScramble = null, onExit = nu
   if (S.settings.view === '3d') mountPlayer();
   const start = (S.settings.scrambleSource === 'timer' && timerScramble && timerScramble()) || scramble;
   if (start) setScramble(start);
-  else if (!S.scramble) await nextScramble();
+  else if (!S.scramble) { nextScramble(); render(); paintClock(); }
   else { render(); paintClock(); showCube(); }
 
   // Get the worker and its pruning tables warming now, not on the first answer.
@@ -1892,6 +1893,8 @@ export function closeXp1() {
   tmr?.reset();
   closeAllSheets();
   stopTicker();
+  ++scrambleRequest;
+  ui.newBtn.disabled = false;
   XP.check = false;
   xh.pad?.hide();
   host.hidden = true;

@@ -60,6 +60,12 @@
    stops being available tonight, and nothing else in the bar has that
    property. Gold is hard-coded rather than themed for the same reason a
    medal is gold Ã¢â‚¬â€ it is the meaning, not the palette. */
+.icon-btn[aria-busy="true"] {
+  cursor: progress;
+  outline: 1px solid currentColor;
+  outline-offset: -1px;
+}
+
 .sotd-box {
   width: auto; display: flex; align-items: center; padding: 0 10px 0 8px; gap: 6px;
   border: 1px solid color-mix(in srgb, #f2c14e 42%, transparent);
@@ -279,7 +285,7 @@
   background: color-mix(in srgb, var(--surface) 55%, transparent);
   border: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
   backdrop-filter: blur(10px); -webkit-backdrop-filter: blur(10px);
-  opacity: 0; transition: opacity var(--dur) var(--ease), color var(--dur-fast) var(--ease);
+  opacity: .5; transition: opacity var(--dur) var(--ease), color var(--dur-fast) var(--ease);
 }
 #cube-grip svg { width: 15px; height: 15px; }
 #panel-cube:hover #cube-grip { opacity: .75; }

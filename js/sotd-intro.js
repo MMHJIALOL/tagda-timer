@@ -362,9 +362,8 @@ function fitTo(root) {
   root.style.setProperty('--sotd-intro-scale', String(edge > 0 ? edge / 1080 : 1));
 }
 
-/* Resolves when the intro is off the screen, so the caller can open the
-   window into a clean frame. Resolves immediately when there is nothing
-   to play. */
+/* Resolves when the overlay is off the screen, or immediately when reduced
+   motion skips the intro. */
 export function playSotdIntro() {
   if (matchMedia('(prefers-reduced-motion: reduce)').matches) return Promise.resolve();
 
@@ -414,6 +413,7 @@ export function playSotdIntro() {
 
     addEventListener('keydown', onKey, true);
     root.addEventListener('pointerdown', finish);
+    skipBtn.addEventListener('click', finish);
 
     const tick = (now) => {
       if (!start) start = now;
