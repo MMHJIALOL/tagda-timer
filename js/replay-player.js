@@ -389,10 +389,13 @@ function show({ id, m, blob, sv, timeMs, pen, camName, adj, shared = null, compe
     const load = loadFallback;
     loadFallback = null;
     shared.release?.();
+    // A stream can fail part way through: carry on from the same moment.
+    const at = video.currentTime;
     try {
       const backup = await load();
       if (!d.open) return;
       objectUrl = URL.createObjectURL(backup);
+      if (at > 0 && want == null) want = at;
       video.src = objectUrl;
       video.play().catch(() => {});
     } catch { if (d.open) showVideoError(); }
