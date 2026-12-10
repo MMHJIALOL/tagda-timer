@@ -367,23 +367,37 @@ async function get(request, env, { dayKey, event, uid }) {
   if (!row || row.replay !== true) return fail(404, 'removed');
 
   const key = `r/${dayKey}/${event}/${uid}`;
-  const obj = await env.REPLAYS.get(key);
+  const range = request.headers.get('range');
+  let obj;
+  try { obj = await env.REPLAYS.get(key, range ? { range: request.headers, onlyIf: request.headers } : undefined); }
+  catch (err) {
+    if (range && err.message?.endsWith('(10039)')) return fail(416, 'range');
+    throw err;
+  }
   log('get', key, { hit: !!obj });
   if (!obj) return fail(404, 'removed');
+  if (!obj.body) return fail(412, 'replay-changed');
   const stored = obj.httpMetadata?.contentType;
   const meta = {};
   for (const k of META_KEYS) if (obj.customMetadata?.[k] != null) meta[k] = obj.customMetadata[k];
   // Clips are capped at 10 MB on upload. Give Workers a fixed-length body so a
   // successful response contains the complete object instead of an open R2 stream.
   const body = await obj.arrayBuffer();
+  const partial = !!range && !!obj.range;
+  const contentRange = partial ? `bytes ${obj.range.offset}-${obj.range.offset + body.byteLength - 1}/${obj.size}` : null;
   // Somebody else's upload, served from this origin: never as anything but a video.
   return new Response(body, {
+    status: partial ? 206 : 200,
     headers: {
       'content-type': TYPES.includes(stored) ? stored : 'application/octet-stream',
       'x-content-type-options': 'nosniff',
       'content-security-policy': "sandbox; default-src 'none'",
       'cache-control': 'private, max-age=86400, no-transform',
       'vary': 'Authorization',
+      'etag': obj.httpEtag,
+      'accept-ranges': 'bytes',
+      'x-replay-size': String(obj.size),
+      ...(contentRange ? { 'content-range': contentRange } : {}),
       'x-replay-meta': JSON.stringify(meta),
       ...(admin ? { 'x-replay-admin': '1' } : {}),
     },
