@@ -222,11 +222,89 @@ async function replayMedia(event, url, key) {
   if (typeof token !== 'string' || !/^[\w.-]{20,4096}$/.test(token)) {
     return new Response(null, { status: 401 });
   }
+  return resumableReplay(url.pathname, token, event.request.headers.get('Range'), event.request.signal);
+}
+
+/* A <video> waits on a stalled request forever: no 'error', so the page never
+   reaches its full-download fallback, and the player sits on "—". Same rules
+   as js/replay-download.js: no byte for REPLAY_IDLE ms is a stall, a stall is
+   resumed from the last byte with If-Match, and REPLAY_TRIES failures in a row
+   end it with a network error the page can act on. */
+const REPLAY_IDLE = 12_000;
+const REPLAY_TRIES = 3;
+
+async function replayFetch(path, token, range, etag, outer) {
+  const ac = new AbortController();
+  const abort = () => ac.abort();
+  outer.addEventListener('abort', abort, { once: true });
+  const timer = setTimeout(abort, REPLAY_IDLE);
   const headers = new Headers({ Authorization: `Bearer ${token}` });
-  const range = event.request.headers.get('Range');
   if (range) headers.set('Range', range);
-  // Keep browser/CacheStorage entries free of clips addressed by the temporary player URL.
-  return fetch(url.pathname, { headers, cache: 'no-store', redirect: 'error', signal: event.request.signal });
+  if (etag) headers.set('If-Match', etag);
+  try {
+    // Keep browser/CacheStorage entries free of clips addressed by the temporary player URL.
+    const res = await fetch(path, { headers, cache: 'no-store', redirect: 'error', signal: ac.signal });
+    return { res, ac };
+  } catch (err) {
+    outer.removeEventListener('abort', abort);
+    throw err;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function readOrStall(reader, ac) {
+  const timer = setTimeout(() => ac.abort(), REPLAY_IDLE);
+  try { return await reader.read(); } finally { clearTimeout(timer); }
+}
+
+async function resumableReplay(path, token, range, outer) {
+  let first;
+  for (let fails = 0; !first; ) {
+    try { first = await replayFetch(path, token, range, null, outer); }
+    catch (err) { if (outer.aborted || ++fails >= REPLAY_TRIES) return Response.error(); }
+  }
+  const { res } = first;
+  const cr = /^bytes (\d+)-(\d+)\/(\d+)$/.exec(res.headers.get('content-range') || '');
+  const size = cr ? Number(cr[3]) : Number(res.headers.get('x-replay-size')) || 0;
+  const end = cr ? Number(cr[2]) : size - 1;
+  let pos = cr ? Number(cr[1]) : 0;
+  const etag = res.headers.get('etag');
+  if (!res.ok || !res.body || !size || !etag || end < pos) return res;
+
+  let { ac } = first, reader = res.body.getReader(), fails = 0;
+  const body = new ReadableStream({
+    async pull(controller) {
+      for (;;) {
+        try {
+          const { done, value } = await readOrStall(reader, ac);
+          if (done) {
+            if (pos > end) { controller.close(); return; }
+            throw new Error('short');
+          }
+          fails = 0;
+          pos += value.byteLength;
+          controller.enqueue(value);
+          return;
+        } catch (err) {
+          ac.abort();
+          if (outer.aborted || ++fails >= REPLAY_TRIES) { controller.error(err); return; }
+          try {
+            const next = await replayFetch(path, token, `bytes=${pos}-${end}`, etag, outer);
+            if (next.res.status !== 206 || next.res.headers.get('content-range') !== `bytes ${pos}-${end}/${size}`) {
+              next.ac.abort();
+              controller.error(new Error('replay changed'));
+              return;
+            }
+            ({ ac } = next);
+            reader = next.res.body.getReader();
+          } catch { /* counted on the next turn round */ }
+        }
+      }
+    },
+    cancel() { ac.abort(); },
+  });
+  return new Response(body, { status: res.status, statusText: res.statusText, headers: res.headers });
 }
 
 self.addEventListener('fetch', (e) => {
