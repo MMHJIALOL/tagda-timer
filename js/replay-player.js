@@ -140,11 +140,11 @@ export async function openPlayer(solve) {
  * (admins only, with onRemove) bans the person who shared it as well.
  * `onReport` (everybody else) reports it to the admins.
  */
-export function openSharedPlayer({ blob, meta, timeMs, penalty = 'none', name = '', onRemove = null, onBan = null, onReport = null }) {
+export function openSharedPlayer({ blob, meta, timeMs, source, release, loadFallback, penalty = 'none', name = '', onRemove = null, onBan = null, onReport = null }) {
   dlg?.close();
   show({
     id: null, m: meta, blob, sv: null, timeMs: timeMs ?? meta.timeMs, pen: penalty || 'none',
-    camName: '', adj: Number(meta.adj) || 0, shared: { name, onRemove, onBan, onReport },
+    camName: '', adj: Number(meta.adj) || 0, shared: { name, onRemove, onBan, onReport, source, release, loadFallback },
   });
 }
 
@@ -159,7 +159,7 @@ export function openCompetitionPlayer(set, solves, replay) {
 
 function show({ id, m, blob, sv, timeMs, pen, camName, adj, shared = null, competition = null }) {
   const S = replaySettings();
-  const url = URL.createObjectURL(blob);
+  let objectUrl = blob ? URL.createObjectURL(blob) : null;
   const prec = S.precision === 3 ? 3 : 2;
   const fps = clamp(m.fps || 30, 5, 120);
   const final = competition ? `Ao${competition.set.size} · ${t('Set {n}', { n: competition.set.sequence })}` : fmt(timeMs, { showMs: prec === 3 });
@@ -170,7 +170,7 @@ function show({ id, m, blob, sv, timeMs, pen, camName, adj, shared = null, compe
   /* ---- the parts ---- */
   const video = el('video', { class: 'rp-video', playsinline: true, preload: 'auto', 'aria-label': t('Solve video') });
   video.muted = true;
-  video.src = url;
+  video.src = shared?.source || objectUrl;
   const stage = el('div', { class: 'rp-stage' }, video);
 
   const phaseEl = el('span', { class: 'rp-phase' });
@@ -258,7 +258,7 @@ function show({ id, m, blob, sv, timeMs, pen, camName, adj, shared = null, compe
     return lo;
   };
   const snap = (sec) => (frames ? frames[frameIndex(sec)] : sec);
-  if (!frames && /webm/.test(m.mime || blob.type) && blob.size < 128 * 1024 * 1024) {
+  if (!frames && blob && /webm/.test(m.mime || blob.type) && blob.size < 128 * 1024 * 1024) {
     blob.arrayBuffer().then((buf) => {
       const f = webmFrames(buf);
       if (f.length < 2 || !d.isConnected) return;
@@ -380,8 +380,22 @@ function show({ id, m, blob, sv, timeMs, pen, camName, adj, shared = null, compe
     if (want != null) sendSeek(); else render(video.currentTime);
   });
   video.addEventListener('durationchange', () => { seek.max = String(dur()); paintMarks(); });
-  video.addEventListener('error', () => {
+  let loadFallback = shared?.loadFallback;
+  const showVideoError = () => {
     stage.replaceChildren(el('p', { class: 'rp-err', text: t('This browser cannot play this clip') }));
+  };
+  video.addEventListener('error', async () => {
+    if (!loadFallback) { showVideoError(); return; }
+    const load = loadFallback;
+    loadFallback = null;
+    shared.release?.();
+    try {
+      const backup = await load();
+      if (!d.open) return;
+      objectUrl = URL.createObjectURL(backup);
+      video.src = objectUrl;
+      video.play().catch(() => {});
+    } catch { if (d.open) showVideoError(); }
   });
 
   /* ---- controls ---- */
@@ -714,7 +728,8 @@ function show({ id, m, blob, sv, timeMs, pen, camName, adj, shared = null, compe
     video.pause();
     video.removeAttribute('src');
     video.load();
-    URL.revokeObjectURL(url);
+    if (objectUrl) URL.revokeObjectURL(objectUrl);
+    shared?.release?.();
     d.remove();
     if (dlg === d) dlg = null;
   });

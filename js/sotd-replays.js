@@ -30,7 +30,7 @@ import { t } from './i18n.js';
 import { el } from './util.js';
 import { toast, confirmToast } from './toast.js';
 import { idToken } from './sync-auth.js';
-import { downloadReplay } from './replay-download.js';
+import { downloadReplay, streamReplay } from './replay-download.js';
 import { getConfig, loadConfig } from './config.js';
 import { hasFeature } from './audience.js';
 import { banLine } from './admins.js';
@@ -74,15 +74,28 @@ function parseMeta(h) {
   };
 }
 
-async function fetchClip(at) {
-  const token = await idToken().catch(() => null);
-  if (!token) throw new ReplayError(401, 'no-token');
-  const { response: r, blob: raw } = await downloadReplay(pathOf(at), token);
+function clipInfo(r) {
   if (!r.ok) throw new ReplayError(r.status);
   let head = {};
   try { head = JSON.parse(r.headers.get('x-replay-meta') || '{}'); } catch { /* the defaults below */ }
-  const meta = parseMeta(head);
-  return { blob: raw.type ? raw : new Blob([raw], { type: meta.mime }), meta, admin: r.headers.get('x-replay-admin') === '1' };
+  return { meta: parseMeta(head), admin: r.headers.get('x-replay-admin') === '1' };
+}
+
+async function fetchClip(at, token) {
+  const { response, blob } = await downloadReplay(pathOf(at), token);
+  const info = clipInfo(response);
+  return { ...info, blob: blob.type ? blob : new Blob([blob], { type: info.meta.mime }) };
+}
+
+function cachedClip(at, token) {
+  const key = keyOf(at);
+  let job = clips.get(key);
+  if (!job) {
+    job = fetchClip(at, token);
+    clips.set(key, job);
+    job.catch(() => { if (clips.get(key) === job) clips.delete(key); });
+  }
+  return job;
 }
 
 const VIEW_ERRORS = {
@@ -104,23 +117,28 @@ export async function playShared({ dayKey, event, uid, name, timeMs, penalty, bu
   if (!replaysOn()) { toast(offText()); return; }
   if (!replayKept(dayKey)) { toast(t('Replays are kept for {n} days', { n: keepDays() })); return; }
   if (button) { button.disabled = true; button.classList.add('loading'); }
+  let stream;
   try {
-    let p = clips.get(key);
-    if (!p) {
-      p = fetchClip(at);
-      clips.set(key, p);
-      p.catch(() => { if (clips.get(key) === p) clips.delete(key); });
-    }
-    const got = await p;
-    const player = await import('./replay-player.js');
+    const token = await idToken().catch(() => null);
+    if (!token) throw new ReplayError(401, 'no-token');
+    const loadingPlayer = import('./replay-player.js');
+    loadingPlayer.catch(() => {});
+    // The video element can buffer and seek directly. Full-file download remains available
+    // when the browser has no current service worker or cannot play the streamed source.
+    if (!clips.has(key)) stream = await streamReplay(pathOf(at), token).catch(() => null);
+    const got = stream ? clipInfo(stream.response) : await cachedClip(at, token);
+    const player = await loadingPlayer;
     await player.openSharedPlayer({
       blob: got.blob, meta: got.meta, timeMs: timeMs ?? got.meta.timeMs, penalty, name,
+      source: stream?.source, release: stream?.release,
+      loadFallback: stream ? () => cachedClip(at, token).then(clip => clip.blob) : null,
       // The player asks first: a toast's buttons cannot be pressed under a modal.
       onRemove: got.admin ? () => removeShared(at, { asked: true }).then((ok) => { if (ok) onGone?.(); return ok; }) : null,
       onBan: got.admin && onBan ? () => onBan({ uid, name }) : null,
       onReport: !got.admin && onReport ? () => onReport({ uid, name }) : null,
     });
   } catch (err) {
+    stream?.release?.();
     if (err instanceof ReplayError) {
       if (err.status === 404 || err.status === 410) { gone.add(key); onGone?.(); }
       toast((VIEW_ERRORS[err.status] || (() => t('Couldn’t load the replay, try later')))(), { kind: 'bad' });

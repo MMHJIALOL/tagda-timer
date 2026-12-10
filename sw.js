@@ -153,9 +153,20 @@ async function dropApp(cache) {
  * every file this load asks for next is fetched fresh from the same deploy.
  */
 async function navigate(request) {
+  const cache = await caches.open(CACHE);
+  const cached = await cache.match(request);
+  const controller = cached ? new AbortController() : null;
+  const deadline = controller && setTimeout(() => controller.abort(), 5000);
   let res;
-  try { res = await fetch(request); }
-  catch { return networkFirst(request); }   // offline: the cached page, via its fallback
+  try {
+    res = await fetch(request, { signal: controller?.signal });
+    // A stalled HTML transfer must leave the cached page and its module graph intact.
+    if (cached && res.ok) await res.clone().arrayBuffer();
+  } catch {
+    return cached || networkFirst(request);
+  } finally {
+    clearTimeout(deadline);
+  }
   // A server error (a paused host, a bad deploy) must not replace the app for
   // someone who already has it: serve the cached page, and leave the cache alone.
   // A redirect (Cloudflare sends /algs.html to /algs) comes back to a navigation
@@ -164,13 +175,14 @@ async function navigate(request) {
   // pretending to live there, and nothing is stored.
   if (res.type === 'opaqueredirect' || res.status === 404) return res;
   if (!res.ok) return (await caches.match('/')) || (await caches.match('/index.html')) || res;
-  const cache = await caches.open(CACHE);
   if (await isStale(cache, request, res.clone())) await dropApp(cache);
   await store(cache, request, res.clone());
   return res;
 }
 
 self.addEventListener('install', (e) => {
+  // An update can activate immediately. The next complete page refreshes app files.
+  if (self.registration.active) { e.waitUntil(self.skipWaiting()); return; }
   e.waitUntil(caches.open(CACHE)
     .then(async (cache) => {
       // A new worker means a new deploy: start its app cache empty, stamped now,
@@ -192,8 +204,40 @@ self.addEventListener('activate', (e) => {
     .then(() => self.clients.claim()));
 });
 
+// Only an active playback in the requesting window can authorize a media request.
+async function replayMedia(event, url, key) {
+  const clients = await self.clients.matchAll({ type: 'window' });
+  const client = clients.find(window => window.id === event.clientId);
+  if (!client) return new Response(null, { status: 401 });
+  const channel = new MessageChannel();
+  const token = await new Promise(resolve => {
+    const timer = setTimeout(() => resolve(null), 1500);
+    channel.port1.onmessage = ({ data }) => {
+      clearTimeout(timer);
+      resolve(data);
+    };
+    client.postMessage({ type: 'replay-media-token', key, path: url.pathname }, [channel.port2]);
+  });
+  channel.port1.close();
+  if (typeof token !== 'string' || !/^[\w.-]{20,4096}$/.test(token)) {
+    return new Response(null, { status: 401 });
+  }
+  const headers = new Headers({ Authorization: `Bearer ${token}` });
+  const range = event.request.headers.get('Range');
+  if (range) headers.set('Range', range);
+  // Keep browser/CacheStorage entries free of clips addressed by the temporary player URL.
+  return fetch(url.pathname, { headers, cache: 'no-store', redirect: 'error', signal: event.request.signal });
+}
+
 self.addEventListener('fetch', (e) => {
   const url = new URL(e.request.url);
+  const replayKey = url.searchParams.get('player');
+  if (e.request.destination === 'video' && e.request.method === 'GET' && url.origin === self.location.origin &&
+      /^\/replay\/\d{13}\/[a-z0-9]{2,12}\/[A-Za-z0-9]{1,128}$/.test(url.pathname) &&
+      /^[a-f0-9-]{36}$/.test(replayKey || '')) {
+    e.respondWith(replayMedia(e, url, replayKey));
+    return;
+  }
   if (!isCacheable(url, e.request)) return;   // straight to the network, unseen
   if (isAdminPage(url)) return;                // the admin page itself, likewise
   // Before the admin check: Chrome gives a link followed out of the admin page
@@ -215,6 +259,7 @@ self.addEventListener('fetch', (e) => {
  * added, split or renamed.
  */
 self.addEventListener('message', (e) => {
+  if (e.data?.type === 'replay-media-support') { e.ports[0]?.postMessage(true); return; }
   if (e.data?.type !== 'cache' || !Array.isArray(e.data.urls)) return;
   e.waitUntil(caches.open(CACHE).then(async (cache) => {
     for (const href of e.data.urls) {
