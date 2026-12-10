@@ -43,6 +43,7 @@ function mount({ includeVirtual = false } = {}) {
   }
   const rendered = {};
   let copied;
+  let downloaded;
   const app = {
     session: sessions[0], sessions, solves: current, settings: {},
     allSolves: async () => all,
@@ -52,6 +53,7 @@ function mount({ includeVirtual = false } = {}) {
   const db = { bySession: async id => all.filter(s => s.sessionId === id), createdTimes: async () => [] };
   const bindings = {
     ...util, ...stats, ...charts, t, filterByCube, statisticsAverages, averageHeading, editAverage, averageEditToggle, setAverageEditing, Solves: db, searchSolves, eventOf,
+    download: (name, content, type) => { downloaded = { name, content, type }; },
     solveRow: (app, s, i, gi) => util.el('div', { class: 'sd-row', 'data-id': s.id, text: `${i} #${gi + 1}` }),
     group: (title, ...kids) => util.el('div', { class: 'group' }, util.el('h3', { text: title }), ...kids),
     Gear: { all: async () => [{ id: 'cube', name: 'Cube' }] },
@@ -79,8 +81,30 @@ function mount({ includeVirtual = false } = {}) {
     input.dispatchEvent(new dom.window.Event('input'));
   };
   const found = () => [...body.querySelectorAll('#solve-search .sd-row')].map(r => r.dataset.id);
-  return { app, all, db, body, rendered, dispose, pick, change, search, found, errors, copied: () => copied };
+  return { app, all, db, body, rendered, dispose, pick, change, search, found, errors,
+    copied: () => copied, downloaded: () => downloaded };
 }
+
+test('TXT download adds stored UTC timestamps to solve rows', async () => {
+  const h = mount();
+  await tick();
+  const button = label => [...h.body.querySelectorAll('button')].find(b => b.textContent === label);
+  button('Download selected stats (.txt)').click();
+  button('Copy selected stats').click();
+  const { name, content, type } = h.downloaded();
+  assert.equal(name, 'Current-stats.txt');
+  assert.equal(type, 'text/plain');
+  assert.match(content, /^1\. 10\.00   R U   @ 1970-01-01T00:00:00\.020Z$/m);
+  assert.match(content, /^2\. 14\.00\+   R U   @ 1970-01-01T00:00:00\.040Z$/m);
+  assert.doesNotMatch(h.copied(), /   @ /);
+  h.dispose();
+});
+
+test('dated TXT reports still include solves with missing or invalid timestamps', () => {
+  const solves = [solve('missing', 'a', undefined, 10000), solve('invalid', 'a', 9e15, 12000)];
+  const report = stats.sessionReport(solves, new Date(0), [], { includeSolveDates: true });
+  assert.match(report, /^1\. 10\.00   R U\n2\. 12\.00   R U$/m);
+});
 
 test('defaults to current session; all sessions update stats, charts and exports chronologically', async () => {
   const h = mount();

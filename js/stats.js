@@ -475,9 +475,11 @@ function countedSigma(e, from, to, trim) {
  * The whole session as plain text, laid out the way csTimer's session export
  * is so it can be pasted anywhere that already reads those: bests, current
  * and best mo3/aoN with the σ of the solves each one counts, the session
- * average and mean, then every time with its scramble.
+ * average and mean, then every time with its scramble. The TXT download can
+ * also include each solve's stored date.
  */
-export function sessionReport(solves, date = new Date(), averageSizes = [5, 12, 50, 100, 1000]) {
+export function sessionReport(solves, date = new Date(), averageSizes = [5, 12, 50, 100, 1000],
+  { includeSolveDates = false } = {}) {
   const moves = solves.some(isMoveResult);
   const f = v => fmtResult(v, moves);
   const e = solves.map(eff);
@@ -532,7 +534,10 @@ export function sessionReport(solves, date = new Date(), averageSizes = [5, 12, 
     const time = s.penalty === 'DNF' ? `DNF(${f(raw)})`
       : s.penalty === '+2' ? `${f(e[i])}+` : f(e[i]);
     const note = s.comment ? `[${s.comment}]` : '';
-    out.push(`${i + 1}. ${time}${note}   ${(s.scramble || '').replace(/\s*\n\s*/g, ' / ')}`);
+    const scramble = (s.scramble || '').replace(/\s*\n\s*/g, ' / ');
+    const solveDate = includeSolveDates && Number.isFinite(s.createdAt) ? new Date(s.createdAt) : null;
+    const timestamp = solveDate && Number.isFinite(solveDate.getTime()) ? `   @ ${solveDate.toISOString()}` : '';
+    out.push(`${i + 1}. ${time}${note}   ${scramble}${timestamp}`);
   });
   return out.join('\n') + '\n';
 }
