@@ -1978,7 +1978,8 @@ export function buildStats(app) {
             el('button', { class: 'btn primary', text: t('Copy selected stats'),
               onclick: () => app.copyToast(sessionReport(solves, new Date(), averageSizes), 'Session stats') }),
             el('button', { class: 'btn', text: t('Download selected stats (.txt)'),
-              onclick: () => download(`${scopeName.replace(/\W+/g, '-')}-stats.txt`, sessionReport(solves, new Date(), averageSizes), 'text/plain') }),
+              onclick: () => download(`${scopeName.replace(/\W+/g, '-')}-stats.txt`,
+                sessionReport(solves, new Date(), averageSizes, { includeSolveDates: true }), 'text/plain') }),
           ) : null);
       summary.classList.add('stats-average-group');
       summary.prepend(averageToggle);
