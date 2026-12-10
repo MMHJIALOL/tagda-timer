@@ -34,17 +34,17 @@
      import hint in Settings over a main.js that has never heard of CubeDesk.
      vercel.json also serves /css/ as `max-age=31536000, immutable`, so a
      stylesheet there will not even be asked about for a year without it. -->
-<link rel="modulepreload" href="js/main.js?v=193">
-<link rel="stylesheet" href="css/fonts.css?v=193">
-<link rel="stylesheet" href="css/tokens.css?v=193">
-<link rel="stylesheet" href="css/base.css?v=193">
-<link rel="stylesheet" href="css/components.css?v=193">
-<link rel="stylesheet" href="css/interactive-layout.css?v=193">
-<link rel="stylesheet" href="css/smart-cube.css?v=193">
-<link rel="stylesheet" href="css/announce.css?v=193">
+<link rel="modulepreload" href="js/main.js?v=194">
+<link rel="stylesheet" href="css/fonts.css?v=194">
+<link rel="stylesheet" href="css/tokens.css?v=194">
+<link rel="stylesheet" href="css/base.css?v=194">
+<link rel="stylesheet" href="css/components.css?v=194">
+<link rel="stylesheet" href="css/interactive-layout.css?v=194">
+<link rel="stylesheet" href="css/smart-cube.css?v=194">
+<link rel="stylesheet" href="css/announce.css?v=194">
 <!-- Phones only: the same query as js/phone.js. A desktop or tablet never
      applies a rule from it, and does not wait on it to paint. -->
-<link rel="stylesheet" href="css/phone.css?v=193" media="(max-width: 640px)">
+<link rel="stylesheet" href="css/phone.css?v=194" media="(max-width: 640px)">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/logo-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/logo-192.png">
@@ -839,11 +839,11 @@
       <pre>python serve.py</pre>
       <p class="be-fix">then open <a href="http://localhost:5173">http://localhost:5173</a></p>
     </div>
-    <p id="be-remote" class="be-fix" hidden>Reloading the page usually clears it. If it keeps happening, your browser may be blocking scripts or storage for this site.</p>
+    <p id="be-remote" class="be-fix" hidden>Reload the page to try again.</p>
   </div>
 </div>
 
-<script type="module" src="js/main.js?v=193"></script>
+<script id="timer-entry" type="module" src="js/main.js?v=194"></script>
 <script>
 (function () {
   var isFile = location.protocol === 'file:';
@@ -864,6 +864,10 @@
      one. So empty it here (vendor/ and fonts stay, as in sw.js's dropApp)
      and reload, once per tab session so a really broken deploy cannot loop.
      main.js's healMixedDeploy does the same for modules loaded later. */
+  if (isFile) {
+    fail('Open the timer through a local web server so the browser can load its JavaScript modules.');
+    return;
+  }
   var healing = false;
   function heal() {
     if (isFile || !window.caches) return false;
@@ -890,17 +894,18 @@
     return true;
   }
   window.addEventListener('error', function (e) {
-    if (e.message && /module|import/i.test(e.message)) {
+    if (!window.__tdtBooted && e.message && /module|import/i.test(e.message)) {
       if (/SyntaxError/.test(e.message) && heal()) return;
       fail('A script could not be loaded: ' + e.message);
     }
   }, true);
-  setTimeout(function () {
-    if (window.__tdtBooted || healing) return;
-    fail(isFile
-      ? 'You opened the file directly. Browsers block JavaScript modules on file:// addresses for security, so the timer cannot load. It needs to be served over http.'
-      : 'The app’s scripts did not finish loading. A filtered network (common on work and school laptops), an ad blocker or an out-of-date browser can stop them.');
-  }, 9000);
+  document.getElementById('timer-entry').addEventListener('error', function () {
+    if (!healing) fail('The browser could not load the timer scripts.');
+  });
+  // DOMContentLoaded waits for the entry module, even on a slow connection.
+  document.addEventListener('DOMContentLoaded', function () {
+    if (!window.__tdtBooted && !healing) fail('The timer scripts loaded but did not finish starting.');
+  }, { once: true });
 })();
 </script>
 </body>

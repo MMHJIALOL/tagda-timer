@@ -30,6 +30,7 @@ import { t } from './i18n.js';
 import { el } from './util.js';
 import { toast, confirmToast } from './toast.js';
 import { idToken } from './sync-auth.js';
+import { downloadReplay } from './replay-download.js';
 import { getConfig, loadConfig } from './config.js';
 import { hasFeature } from './audience.js';
 import { banLine } from './admins.js';
@@ -76,16 +77,11 @@ function parseMeta(h) {
 async function fetchClip(at) {
   const token = await idToken().catch(() => null);
   if (!token) throw new ReplayError(401, 'no-token');
-  let r;
-  for (let i = 0; ; i++) {
-    try { r = await fetch(pathOf(at), { headers: { Authorization: `Bearer ${token}` } }); break; }
-    catch { if (i) throw new ReplayError(0, 'network'); }   // once more, and only for a network error
-  }
-  if (!r.ok) throw new ReplayError(r.status, (await r.json().catch(() => ({}))).error);
+  const { response: r, blob: raw } = await downloadReplay(pathOf(at), token);
+  if (!r.ok) throw new ReplayError(r.status);
   let head = {};
   try { head = JSON.parse(r.headers.get('x-replay-meta') || '{}'); } catch { /* the defaults below */ }
   const meta = parseMeta(head);
-  const raw = await r.blob();
   return { blob: raw.type ? raw : new Blob([raw], { type: meta.mime }), meta, admin: r.headers.get('x-replay-admin') === '1' };
 }
 

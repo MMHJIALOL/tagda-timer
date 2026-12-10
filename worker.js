@@ -373,14 +373,16 @@ async function get(request, env, { dayKey, event, uid }) {
   const stored = obj.httpMetadata?.contentType;
   const meta = {};
   for (const k of META_KEYS) if (obj.customMetadata?.[k] != null) meta[k] = obj.customMetadata[k];
+  // Clips are capped at 10 MB on upload. Give Workers a fixed-length body so a
+  // successful response contains the complete object instead of an open R2 stream.
+  const body = await obj.arrayBuffer();
   // Somebody else's upload, served from this origin: never as anything but a video.
-  return new Response(obj.body, {
+  return new Response(body, {
     headers: {
       'content-type': TYPES.includes(stored) ? stored : 'application/octet-stream',
-      'content-length': String(obj.size),
       'x-content-type-options': 'nosniff',
       'content-security-policy': "sandbox; default-src 'none'",
-      'cache-control': 'private, max-age=86400',
+      'cache-control': 'private, max-age=86400, no-transform',
       'vary': 'Authorization',
       'x-replay-meta': JSON.stringify(meta),
       ...(admin ? { 'x-replay-admin': '1' } : {}),

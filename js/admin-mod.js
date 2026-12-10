@@ -1,4 +1,5 @@
 import { t } from './i18n.js';
+import { downloadReplay } from './replay-download.js';
 /* ===========================================================
    Tagda Timer — the admin console's Moderate tab (js/admin.js)
 
@@ -533,9 +534,11 @@ export function createModeration(ctx) {
       box,
       el('div', { class: 'ac-sheet-actions' }, el('button', { class: 'ac-btn', text: 'Close', onclick: ctx.closeSheet })));
     try {
-      const r = await worker('GET', `/replay/${M.dayKey}/${e}/${uid}`);
-      if (!r.ok) throw new Error(String(r.status));
-      const url = URL.createObjectURL(await r.blob());
+      const token = await S.user.getIdToken();
+      const { response, blob } = await downloadReplay(`/replay/${M.dayKey}/${e}/${uid}`, token);
+      if (!response.ok) throw new Error(String(response.status));
+      if (!box.isConnected) return;
+      const url = URL.createObjectURL(blob);
       const v = el('video', { controls: true, playsinline: true, src: url });
       v.addEventListener('emptied', () => URL.revokeObjectURL(url), { once: true });
       box.replaceChildren(v);
