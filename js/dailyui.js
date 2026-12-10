@@ -623,6 +623,7 @@ function signInPrompt() {
 
 /** What the bar says about where you are in the day's one attempt. */
 const STATE_TEXT = {
+  connecting: t('Loading…'),
   'signed-out': t('sign in to take part'),
   waiting: t('waiting for today’s scramble'),
   ready: t('this is today’s scramble — one attempt'),
@@ -654,7 +655,7 @@ export function sotdOpen() { return !!open; }
  * state and reaching into it from here would be reading a variable that is
  * not on `app` at all.
  */
-export function openSotd(app, ctl, { onExit, solving = () => false } = {}) {
+export function openSotd(app, ctl, { onExit, onRetry, solving = () => false } = {}) {
   if (open) return open;
 
   const bar = document.getElementById('sotd-bar');
@@ -770,7 +771,10 @@ export function openSotd(app, ctl, { onExit, solving = () => false } = {}) {
          has no live copy of. */
       (!past && ctl.revealed) ? note() : null,
       (!past && ctl.revealed) ? share() : null,
-      ctl.snap?.signedIn ? null : signInPrompt(),
+      ctl.connectionError ? el('button', {
+        class: 'ghost-btn', type: 'button', text: t('Try again'),
+        onclick: onRetry,
+      }) : ctl.snap && !ctl.snap.signedIn ? signInPrompt() : null,
       showCountBoard() ? [
         el('h3', { class: 'sotd-h3-second' }, t('Most solves today'),
           el('span', { class: 'sotd-h3-note', text: t('any event · resets at midnight IST') })),

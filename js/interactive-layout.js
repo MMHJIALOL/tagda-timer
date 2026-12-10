@@ -357,12 +357,14 @@ export function initInteractiveLayout(app, { busy, ready = () => true, beforeEdi
   }
 
   canvas.addEventListener('pointerdown', event => {
-    if (!editing || !event.isPrimary || event.button !== 0) return;
+    if (!event.isPrimary || event.button !== 0) return;
+    const grip = event.target.closest('.layout-move, .layout-resize, #cube-grip');
+    if (!editing && (grip?.id !== 'cube-grip' || !primary())) return;
     const shell = event.target.closest('.layout-widget');
     if (!shell) return;
     select(shell.dataset.widget);
-    // In edit mode the whole widget is a move surface, on every side.
-    const handle = event.target.closest('.layout-move, .layout-resize') || shell;
+    // The whole widget is a move surface in edit mode.
+    const handle = grip || shell;
     cancelGesture();
     gesture = { id: selected, x: event.clientX, y: event.clientY, pointerId: event.pointerId,
       box: { ...layout[selected] }, direction: handle.dataset.resize

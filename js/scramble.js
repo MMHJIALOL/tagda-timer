@@ -20,46 +20,8 @@ import { preferredAlg, loadSet } from './alglibrary.js';
 import { clockScramble } from './sidescramble.js';
 import { slideScramble } from './slide.js';
 
-// Local copy first (works offline — see tools/mirror_cubing.py), CDN as backup.
-const SOURCES = [
-  new URL('../vendor/cubing/cubing/scramble.js', import.meta.url).href,
-  'https://cdn.cubing.net/v0/js/cubing/scramble',
-];
-
-let _randomScramble = null;
-let _cubingFailed = false;
-
-/** Lazy-load cubing.js. Resolves to null if neither source can be reached. */
-async function cubing() {
-  if (_randomScramble || _cubingFailed) return _randomScramble;
-  for (const src of SOURCES) {
-    try {
-      const mod = await import(/* @vite-ignore */ src);
-      if (mod?.randomScrambleForEvent) {
-        _randomScramble = mod.randomScrambleForEvent;
-        return _randomScramble;
-      }
-    } catch (err) {
-      console.warn('[scramble] could not load', src, err.message);
-    }
-  }
-  console.warn('[scramble] cubing.js unavailable — using fallback generator');
-  _cubingFailed = true;
-  return null;
-}
-
-export const cubingAvailable = () => !_cubingFailed;
-
-// Loading cubing.js and compiling its solver is the entire reason the first
-// scramble ever feels slow. Start it the moment this module is evaluated —
-// before settings, sessions and IndexedDB have been read — so the work happens
-// while the rest of the app is still booting instead of after it.
-cubing().catch(() => { /* the fallback generator covers this */ });
-/* The square-1 tables take a couple of seconds to build. They build on their
-   own thread, so start now: by the time anyone picks square-1 they are there.
-   Every visit pays ~2 s of one background core for this; the ~11 MB goes
-   again once the worker has sat idle for SQ1_IDLE_MS. */
-setTimeout(() => sq1(true), 0);
+import { cubing, takePrimed3x3 } from './random-state.js';
+export { cubingAvailable } from './random-state.js';
 
 /* ---------------------------------------------------------
    Square-1 and clock: made here, not in cubing.js
@@ -104,7 +66,7 @@ function abandonSq1(why) {
   sq1Waiting.clear();
 }
 
-function sq1(warmOnly = false) {
+function sq1() {
   if (sq1Worker === null) {
     try {
       sq1Worker = new Worker(new URL('./sidescramble.worker.js', import.meta.url), { type: 'module' });
@@ -119,7 +81,6 @@ function sq1(warmOnly = false) {
       sq1Worker = false;          // no module workers: the page makes them
     }
   }
-  if (warmOnly) { if (sq1Worker) { sq1Worker.postMessage({ warm: true }); restSq1(); } return null; }
   if (!sq1Worker) return import('./sidescramble.js').then(m => m.sq1Scramble());
   clearTimeout(sq1Idle);
   return new Promise((resolve) => {
@@ -578,7 +539,8 @@ async function one(gen, eventId) {
   if (!gen) return { scramble: fallbackScramble(eventId), official: false };
   try {
     if (eventId === '333fm') return { scramble: await fmcScramble(gen), official: true };
-    const alg = await gen(eventId);
+    const primed = eventId === '333' ? takePrimed3x3() : null;
+    const alg = (primed && await primed) || await gen(eventId);
     return { scramble: alg.toString(), official: true };
   } catch (err) {
     console.warn('[scramble] generation failed for', eventId, err);
@@ -625,7 +587,6 @@ export class ScrambleQueue {
     this.items = [];
     this.filling = false;
     this.opts = {};
-    this.onReady = null;
     this.waiters = [];
     this.warmList = warm;
     this.persist = persist;
@@ -715,11 +676,6 @@ export class ScrambleQueue {
         this.items.push(s);
         this._save();
         this._release();
-        if (this.items.length === 1 && this.onReady) this.onReady();
-        /* One in hand is enough to be going on with: warm the other puzzles
-           now rather than after two more of this one, so a switch in the
-           first seconds after loading does not wait behind them. */
-        if (this.items.length === 1) await this.warm(key);
       }
       if (key === this.key) await this.warm(key);
     } finally {
@@ -734,7 +690,7 @@ export class ScrambleQueue {
   }
 
   /**
-   * Once the active queue has one ready, make one scramble for each event in
+   * After filling the active queue, make one scramble for each event in
    * the warm list that has none waiting. cubing.js builds each puzzle's solver
    * the first time it is asked -- seconds for 4x4, more in Firefox, and behind
    * whatever the worker is already doing -- which is what made switching sit on
@@ -748,7 +704,7 @@ export class ScrambleQueue {
       const key = ScrambleQueue.keyOf(id, 'wca', this.opts);
       if (this.stash.get(key)?.length || key === this.key) continue;
       const s = await generate(id, 'wca', this.opts);
-      if (key === this.key) { this.items.push(s); this._save(); continue; }  // switched to it meanwhile
+      if (key === this.key) { this.items.push(s); this._save(); this._release(); return; }
       this.stash.set(key, [...(this.stash.get(key) || []), s]);
       this._save();
       if (!this.items.length) return;           // the active queue comes first

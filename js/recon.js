@@ -21,6 +21,7 @@ import { toast } from './toast.js';
 import { isPhone, onPhoneChange } from './phone.js';
 import { openSheet, sheetRows, closeAllSheets, sheetOpen } from './sheet.js';
 import { createMovePad } from './movepad.js';
+import { loadWidgetStyle } from './widget-style.js';
 import { createCubePlayback } from './cube-playback.js';
 
 /* twisty-player, loaded the same way the scramble preview loads it. */
@@ -28,24 +29,6 @@ const SOURCES = [
   new URL('../vendor/cubing/cubing/twisty.js', import.meta.url).href,
   'https://cdn.cubing.net/v0/js/cubing/twisty',
 ];
-
-/* The panel's own stylesheet, fetched on the first open for the same reason
-   the module is: most sessions never come in here. */
-function loadCss() {
-  if (document.querySelector('link[data-recon]')) return;
-  /* The version query is not decoration. vercel.json serves /css/* as immutable
-     for a year, so a sheet whose contents change without its URL changing is a
-     sheet nobody who has already visited will ever see again. Reading the
-     version off a stylesheet index.html already asked for means this one cannot
-     drift out of step with the others — bumping them bumps this too. */
-  const v = document.querySelector('link[rel="stylesheet"][href*="?v="]')
-    ?.getAttribute('href')?.match(/\?v=([^&"]+)/)?.[1];
-  const url = new URL('../css/recon.css', import.meta.url).href;
-  const href = v ? `${url}?v=${v}` : url;
-  const link = document.createElement('link');
-  link.rel = 'stylesheet'; link.href = href; link.dataset.recon = '1';
-  document.head.append(link);
-}
 
 let twistyLoaded = null;
 async function loadTwisty() {
@@ -1951,8 +1934,9 @@ function setScramble(text) {
  *   moves      a reconstruction already in progress
  *   onSave     called with the move string whenever it changes
  */
-export async function openRecon({ scramble = '', title = 'Reconstruct', moves = '', onSave = null, onExit = null, library = [], time = null } = {}) {
-  if (!host) { loadCss(); build(); }
+export async function openRecon({ scramble = '', title = 'Reconstruct', moves = '', onSave = null, onExit = null, library = [], time = null, waitForPreview = true } = {}) {
+  await loadWidgetStyle('recon');
+  if (!host) build();
   P.time = Number.isFinite(time) ? time : null;
   saveHook = onSave;
   onClose = onExit;
@@ -1970,13 +1954,16 @@ export async function openRecon({ scramble = '', title = 'Reconstruct', moves = 
 
   host.hidden = false;
   document.body.classList.add('recon-open');
-  await mountPlayer();
   commit();
+  const previewReady = mountPlayer().then(() => {
+    if (reconOpen()) renderCube();
+  }).catch(err => console.warn('[recon] could not mount cube preview', err));
   // Get the worker (and its module graph) loading now, alongside the cube,
   // rather than on the first question asked of it.
   setTimeout(() => { try { warmSolver(); } catch { /* ignore */ } }, 0);
   // A phone's keyboard would cover the cube; it types on the pad instead.
   if (!isPhone()) ui.input.focus();
+  if (waitForPreview) await previewReady;
 }
 
 export function closeRecon() {

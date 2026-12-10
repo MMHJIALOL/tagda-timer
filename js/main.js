@@ -50,6 +50,7 @@ import { isPhone } from './phone.js';
 import { getConfig, loadConfig, readOnlyText } from './config.js';
 import { featureOn, featureOff } from './audience.js';
 import { APP_VERSION } from './version.js';
+import { loadWidgetStyle } from './widget-style.js';
 import { initPhoneShell } from './phoneshell.js';
 import { wireSwipeEdit } from './swipe-edit.js';
 // The *.vercel.app "we moved" banner, and the tagdatimer.me end of its data move.
@@ -151,10 +152,13 @@ const loadShare = lazy(() => import('./sharedlg.js'), m => (_share = m));
 let _recon = null;
 /* The phone's dock, tabs and sheets, once wirePhoneShell() has run. */
 let phoneShell = null;
-const loadRecon = lazy(() => import('./recon.js'), m => (_recon = m));
+const loadRecon = lazy(() => Promise.all([import('./recon.js'), loadWidgetStyle('recon')]), ([m]) => (_recon = m));
 
 let _xp1 = null;
-const loadXp1 = lazy(() => import('./xplus1.js'), m => (_xp1 = m));
+const loadXp1 = lazy(() => Promise.all([
+  import('./xplus1.js').then(async m => { await m.prepareXp1(); return m; }),
+  loadWidgetStyle('xplus1'),
+]), ([m]) => (_xp1 = m));
 
 /* The Fewest Moves workspace. Only 333fm ever asks for it, and it drags in
    the strict notation reader and the cube model with it. */
@@ -231,18 +235,11 @@ function syncSotdChip() {
    Scramble of the Day — entering and leaving the window
    ---------------------------------------------------------
 
-   The button does three things in order, and the order is the point: load
-   the feature, arm the attempt, then show the window. Arming BEFORE the
-   window appears is what makes "only today's scramble is there" true rather
-   than nearly true — the scramble on the timer is already today's by the
-   time anything is on screen, so the window never flashes yesterday's
-   practice scramble on its way in.
-
-   Leaving cancels an armed attempt. That is not the only defensible choice,
-   but it is the honest one: an attempt you cannot see is an attempt that can
-   be spent by accident, and today's is the only one you get. */
+   Engage the controller before showing the window so its waiting message
+   replaces the practice scramble while the daily board connects. */
 let _sotdUi = null;
 const loadSotdUi = lazy(() => import('./dailyui.js'), m => (_sotdUi = m));
+const loadSotdIntro = lazy(() => import('./sotd-intro.js'), m => m.playSotdIntro);
 
 /* Entering and leaving the window changes how much room the scramble has —
    both sidebars come and go — and fitScrambleToLine measures that room once,
@@ -260,9 +257,7 @@ const refit = () => {
   requestAnimationFrame(() => fitScrambleToLine($('#scramble-text')));
 };
 
-/* One at a time. The chip, the palette and the panel's button all land here,
-   and it awaits a connect, a database read and a three-second title card — a
-   second press inside that gap played a second intro over the first. */
+/* The top bar, palette and announcements all land here. */
 let _sotdOpening = false;
 
 async function openSotd() {
@@ -282,72 +277,38 @@ async function enterSotd() {
     toast(t('No event has a Scramble of the Day right now'), { long: true });
     return;
   }
-  // The admin console's read-only switch: a result could not be kept on the board.
+  // The admin console's read-only switch prevents keeping a result.
   if (readOnlyText()) { toast(readOnlyText(), { long: true }); return; }
   if (!mod.cloudAvailable()) {
     toast('No leaderboard is configured on this deployment — see RACE.md', { kind: 'bad', long: true });
     return;
   }
   const ctl = mod.getDaily(app);
-  try { await ctl.connect(); }
-  catch (err) { return lazyFailed(t('the Scramble of the Day'), err); }
+  const intro = loadSotdIntro().catch(err => { console.warn('[sotd] intro could not load', err); return null; });
+  let closed = false;
+  const connect = () => ctl.connect().then(async () => {
+    // Leave the board visible while checking whether the account already played.
+    await ctl.ownResultKnown(1500);
+    if (closed) return;
+    const usual = app.settings.inputMode;
+    if (ctl.attempting && inputMode() === 'timer' && (usual === 'manual' || usual === 'virtual')) {
+      toast(t('Today’s scramble is timed on the spacebar, or on a Stackmat with the Stackmat button. Your usual input is back when you leave.'), { long: true });
+    }
+    const play = await intro;
+    if (closed || !play || ctl.submittedToday || sotdDoneToday() || !timerIdle() || modalOpen()) return;
+    await play();
+  }, err => console.warn('[sotd] could not connect', err))
+    .catch(err => console.warn('[sotd] intro failed', err));
 
-  if (!ctl.snap?.signedIn) {
-    toast('Sign in with the account icon to take part in today’s scramble', { long: true });
-  }
-
-  /* Pointed at the timer's event before anything is asked about it — the
-     own-result check below is a check of one event. engage() does the same,
-     and by then this has made it a no-op. */
-  ctl.setEvent(app.settings.event);
-
-  /* Whatever drawer was open stays open behind the window otherwise — the
-     window subtracts the chrome it knows about by class, and the drawer is
-     not chrome, it is a thing somebody deliberately opened. It ends up as a
-     strip down the side of a mode that is supposed to have nothing in it but
-     the scramble and the timer. */
   closeDrawer();
-
-  /* The title card, for as long as today is still ahead of you. Once
-     the day's scramble is submitted the trophy has been earned and the
-     ceremony is just a delay in front of the board, so it stops — until
-     tomorrow, when `sotdDoneToday()` turns over on its own.
-
-     Asked of the database first, not only of the note: the note is written
-     when a result lands in THIS browser, so on a fresh one it says nothing
-     and the intro played for an account that had already submitted. Bounded,
-     so a slow read costs a moment and never the window.
-
-     It goes here rather than on the button so that a deployment with no
-     leaderboard, or a connect that fails, never spends three seconds of
-     somebody's time on the way to an error. Awaited, so the window
-     opens into a clean frame. */
-  await ctl.ownResultKnown(1500);
-  if (!ctl.submittedToday && !sotdDoneToday()) {
-    // A title card that fails to load is not a reason to lose the window.
-    try { await (await import('./sotd-intro.js')).playSotdIntro(); }
-    catch (err) { console.warn('[sotd] intro failed', err); }
-  }
-
-  /* engage(), not attempt(). The window arms itself the moment today's
-     scramble exists and holds the timer shut until then — checking once here
-     was the bug that made the whole window behave like an ordinary timer when
-     the scramble happened to be a beat late, which is the usual case.
-
-     After the intro rather than before it, and immediately before the window
-     that disengages it on exit: nothing between the two can now throw and
-     leave the timer engaged with no window around it, which only a reload
-     could undo. */
+  timer.reset();
   ctl.engage();
-  // Typed / virtual-cube / Stackmat → whatever the window times on (inputMode()).
   syncInputMode();
-  const usual = app.settings.inputMode;
-  if (ctl.attempting && inputMode() === 'timer' && (usual === 'manual' || usual === 'virtual')) {
-    toast(t('Today’s scramble is timed on the spacebar, or on a Stackmat with the Stackmat button. Your usual input is back when you leave.'), { long: true });
-  }
 
   ui.openSotd(app, ctl, {
+    onRetry: connect,
     onExit: () => {
+      closed = true;
       /* Leaving with the misfire question up answers it Keep. Leaving must
          never be a way to put the main scramble back for another go. */
       pendingMisfire?.dismiss();
@@ -371,6 +332,7 @@ async function enterSotd() {
   markOpened('sotd');
   // A card under the top bar's camera moves to the window's own, a beat after it settles.
   placeChanged();
+  connect();
 }
 
 /**
@@ -453,8 +415,7 @@ const xp1Open     = () => !!_xp1 && _xp1.xp1Open();
 const closeXp1    = () => _xp1 ? _xp1.closeXp1() : false;
 
 /**
- * The Cross+1 trainer. Loaded on demand like the workbench — it drags in the
- * solver and a second timer, and most sessions never ask for it.
+ * The Cross+1 trainer loads separately from the timer.
  *
  * It gets a *function* for the current scramble rather than the scramble
  * itself, because the panel outlives the scramble it opened on: leaving it set
@@ -462,35 +423,73 @@ const closeXp1    = () => _xp1 ? _xp1.closeXp1() : false;
  * should hand it the new one, not the one that was there when it opened.
  */
 async function openXp1() {
-  let m;
-  try { m = await loadXp1(); }
+  try {
+    const m = await loadXp1();
+    timer.reset();
+    return await m.openXp1({ timerScramble: () => app.scramble?.scramble || '', library: reconLibrary() });
+  }
   catch (err) { return lazyFailed(t('the Cross + 1 trainer'), err); }
-  timer.reset?.();
-  return m.openXp1({ timerScramble: () => app.scramble?.scramble || '', library: reconLibrary() });
 }
 
-/**
- * The reconstruction workbench. Nothing about it is loaded until somebody asks
- * for it — it drags in a solver and a second cube renderer, and most sessions
- * never open it.
- */
+/** Open the reconstruction workbench with the scramble available at entry. */
 async function openRecon(opts) {
-  let m;
-  try { m = await loadRecon(); }
+  try {
+    const m = await loadRecon();
+    timer.reset();
+    return await m.openRecon({ scramble: app.scramble?.scramble || '', ...opts, waitForPreview: false });
+  }
   catch (err) { return lazyFailed(t('the reconstructor'), err); }
-  timer.reset?.();
-  return m.openRecon(opts);
+}
+
+function wireWidgets() {
+  const pending = window.__tdtTakeWidgetClick?.();
+  let ready;
+  const whenReady = new Promise(resolve => { ready = resolve; });
+  const widgets = [
+    ['#btn-recon', loadRecon, () => openRecon({
+      title: t('Reconstruct'), library: reconLibrary(),
+    })],
+    ['#btn-xp1', loadXp1, openXp1],
+    ['#btn-daily', () => Promise.all([loadDaily(), loadSotdUi()]), openSotd],
+  ];
+  let opening = false;
+  for (const [selector, preload, open] of widgets) {
+    const button = $(selector);
+    const warm = () => preload().catch(() => {});
+    button.addEventListener('pointerenter', warm);
+    button.addEventListener('focus', warm);
+    const activate = async () => {
+      if (opening) return;
+      opening = true;
+      button.setAttribute('aria-busy', 'true');
+      try {
+        warm();
+        await whenReady;
+        await open();
+      }
+      finally { opening = false; button.removeAttribute('aria-busy'); }
+    };
+    button.addEventListener('click', activate);
+    if (button === pending) activate();
+  }
+  return ready;
 }
 
 /** The session's solves, as things the workbench can jump straight into. */
 function reconLibrary() {
-  return app.solves.filter(s => s.scramble).slice(-60).reverse().map((s) => ({
-    label: `#${app.solves.indexOf(s) + 1} · ${fmtResult(eff(s), isMoveResult(s))}`,
-    scramble: s.scramble,
-    moves: s.recon || s.fmcSolution || '',
-    save: (moves) => { s.recon = moves; Solves.put(s).catch(() => {}); },
-    time: reconTime(s),
-  }));
+  const library = [];
+  for (let i = app.solves.length - 1; i >= 0 && library.length < 60; i--) {
+    const s = app.solves[i];
+    if (!s.scramble) continue;
+    library.push({
+      label: `#${i + 1} · ${fmtResult(eff(s), isMoveResult(s))}`,
+      scramble: s.scramble,
+      moves: s.recon || s.fmcSolution || '',
+      save: (moves) => { s.recon = moves; Solves.put(s).catch(() => {}); },
+      time: reconTime(s),
+    });
+  }
+  return library;
 }
 
 /* The solving time, for turns per second in the replay. Not for a relay (the
@@ -536,8 +535,6 @@ const queue = new ScrambleQueue(3, { persist: 'tagda.readyScrambles', warm: WARM
 const learn = createLearn(app);
 app.learn = learn;
 const bg = new Background($('#bg-shader'), $('#bg-media'));
-// Asked once: what "Reduce effects" means when nobody has set it by hand.
-app.softwareGL = softwareGL();
 /** Reduce effects: a still background and no glass blur (body.lite in components.css). */
 function applyLite() {
   const lite = app.settings.reduceEffects ?? app.softwareGL;
@@ -567,6 +564,7 @@ const cube = new CubeView($('#cube-holder'), $('#cube-fallback'));
 let previewBooted = false, previewStarting = null;   // see syncPreviewCube
 let timer = null;
 let cubeDrag = null;
+const enableWidgets = wireWidgets();
 
 /* =========================================================
    Boot
@@ -589,25 +587,21 @@ function bootFailure(err) {
 }
 
 async function init() {
-  app.settings = await loadSettings();
+  const [settings, sessions, gearId, customScrambles] = await Promise.all([
+    loadSettings(),
+    Sessions.all(),
+    activeGearId().catch(err => { console.warn('[gear] active cube unavailable', err); return null; }),
+    KV.get('customScrambles', null).catch(() => null),
+    loadLibraryPrefs(),
+  ]);
+  app.settings = settings;
   setKeybinds(app.settings.keybinds);
   useKeybindStore({ get: () => app.settings.keybinds, set: v => app.setSetting('keybinds', v) });
   setCalloutMode(app.settings.callouts);   // wakes the voice now, not at 8 seconds
   translateDOM();
   applyTheme(app.settings);
 
-  /* Your alg-library order decides which alg a trainer scramble is built from
-     (algs.html, §6.1), and scramble generation is synchronous, so the handful
-     of stored orders is read once here rather than awaited mid-scramble. */
-  await loadLibraryPrefs();
-
-  /* Which cube is on the desk. Read once here so tagging a solve is a field
-     read rather than a database round-trip on the recording path — and left
-     null on failure, because a gear log that cannot be read must cost you a
-     tag, never a solve. */
-  app.gear = { activeId: null };
-  try { app.gear.activeId = await activeGearId(); }
-  catch (err) { console.warn('[gear] active cube unavailable', err); }
+  app.gear = { activeId: gearId };
 
   /* The pill in the topbar says which cube is being tagged onto your solves,
      so the answer is on screen rather than one drawer away. Called again by
@@ -620,7 +614,7 @@ async function init() {
   }
 
   // sessions
-  app.sessions = await Sessions.all();
+  app.sessions = sessions;
   // Capture this before boot creates a session for a first-time visitor.
   const returningVisitor = app.sessions.length > 0;
   if (!app.sessions.length) {
@@ -638,14 +632,11 @@ async function init() {
      of the session is already the one you asked for rather than a 3x3 you have
      to sit through. */
   await applyTrainerHandoff();
-  /* A mode whose cases live in the algorithm library has to have them here
-     before learn mode and the case picker look for them. */
-  await loadSetFor(app.settings.mode);
   // A reload leaves the room behind, so it has to leave the room's session
   // behind too — see restoreFromRace.
   restoreFromRace();
 
-  app.solves = await Solves.bySession(app.session.id);
+  [app.solves] = await Promise.all([Solves.bySession(app.session.id), loadSetFor(app.settings.mode)]);
 
   // timer
   timer = new Timer({
@@ -683,16 +674,14 @@ async function init() {
 
   // A pasted scramble list outlives a reload — losing your competition round
   // to an accidental refresh would be the whole feature failing at its job.
-  try {
-    const saved = await KV.get('customScrambles', null);
-    if (saved && Array.isArray(saved.list)) {
-      // pos is the next entry; a refresh must resume the one still on screen.
-      const current = Number.isInteger(saved.current) && saved.current >= 0 && saved.current < saved.list.length
-        ? saved.current : null;
-      const pos = current ?? Math.max(0, saved.pos | 0);
-      if (pos < saved.list.length) app.custom = { list: saved.list, pos, current: null };
-    }
-  } catch { /* an unreadable list is not worth failing the boot over */ }
+  if (Array.isArray(customScrambles?.list)) {
+    const saved = customScrambles;
+    // pos is the next entry; a refresh must resume the one still on screen.
+    const current = Number.isInteger(saved.current) && saved.current >= 0 && saved.current < saved.list.length
+      ? saved.current : null;
+    const pos = current ?? Math.max(0, saved.pos | 0);
+    if (pos < saved.list.length) app.custom = { list: saved.list, pos, current: null };
+  }
   updateCustomBar();
 
   await initCompetition(app, timer);
@@ -704,14 +693,13 @@ async function init() {
 
   // The scrambler is the only thing anyone actually waits for, so it starts
   // before the decoration does rather than queueing behind it.
-  queue.onReady = () => { if (!app.scramble) nextScramble(); };
   refreshQueue();
-  nextScramble();
+  const firstScramble = nextScramble();
 
   renderAll();
   syncTimerDisplay();
   applyInputMode();
-  bootAnimation();
+  enableWidgets();
 
   // Everything below is decoration or bookkeeping and is deliberately not
   // awaited: the timer is usable the moment the lines above have run.
@@ -733,8 +721,17 @@ async function init() {
 
   // A broken shader, a missing blob, a browser with WebGL switched off — none
   // of that is a reason for the timer not to start.
-  applyLite();
-  applyBackground(bg, app.settings).catch(err => console.warn('[bg] could not apply background', err));
+  const afterPaint = (fn) => requestAnimationFrame(() => setTimeout(fn, 0));
+  afterPaint(() => {
+    app.softwareGL = softwareGL();
+    applyLite();
+    applyBackground(bg, app.settings).catch(err => console.warn('[bg] could not apply background', err));
+  });
+  firstScramble.then(() => {
+    const warm = () => Promise.allSettled([loadRecon(), loadXp1(), loadSotdUi(), loadSotdIntro()]);
+    if (window.requestIdleCallback) requestIdleCallback(warm, { timeout: 1500 });
+    else afterPaint(warm);
+  }).catch(err => console.warn('[scramble] could not load first scramble', err));
 
   // Album theming, if it was ever linked. Also picks up the ?code= we may have
   // just been redirected back with.
@@ -899,25 +896,6 @@ function maybeReloadForVersion() {
 
 /** Animations are only safe to run when the document timeline is actually moving. */
 const canAnimate = () => app.settings.motion !== 'off' && document.visibilityState === 'visible';
-
-function bootAnimation() {
-  // `fill: backwards` holds the opening frame (opacity 0) until the animation
-  // runs, and a background tab's timeline is paused — which would leave the
-  // whole UI invisible until the tab is focused. Not worth the risk.
-  if (!canAnimate()) return;
-  const parts = [$('#topbar'), $('#scramble-zone'), $('#timer-display'), $('#panel-times'), $('#panel-stats'), $('#panel-cube')];
-  parts.forEach((p, i) => {
-    if (!p) return;
-    // No blur here on purpose. Animating `filter` on six full-width elements
-    // forces a fresh offscreen composite every frame of the first second the
-    // page is alive — exactly when the scrambler and the cube module are
-    // competing for the same main thread. Opacity and transform are free.
-    p.animate(
-      [{ opacity: 0, transform: t('translateY(12px) scale(.99)') },
-       { opacity: 1, transform: 'none' }],
-      { duration: 460, delay: 40 + i * 45, easing: 'cubic-bezier(.22,1,.36,1)', fill: 'backwards' });
-  });
-}
 
 /* =========================================================
    Relay
@@ -1389,11 +1367,11 @@ function showScramble(s, silent = false) {
   node.classList.toggle('race-hold', !!s.hold);
   if (s.hold) {
     node.textContent = s.hold;
-    node.classList.remove('multiline', 'long', 'oneline', 'wrapped');
+    node.classList.remove('warming', 'multiline', 'long', 'oneline', 'wrapped');
     node.style.fontSize = '';
     $('#case-label').hidden = true;
     updateCustomBar();
-    node.title = t('Nothing to solve yet — the room is still racing');
+    node.title = s.daily ? s.hold : t('Nothing to solve yet — the room is still racing');
     /* The preview goes with it. A cube still showing the scramble you just
        solved is the same wrong instruction in a different shape — and it is
        still configured for the event, because a hold can be the first thing a
@@ -1960,7 +1938,7 @@ const ANN_OPEN = {
     if (phoneShell?.on() && phoneShell.tab() !== 'timer') phoneShell.setTab('timer');
     openCameraPanel(cameraButton());
   },
-  sotd: () => enterSotd(),
+  sotd: openSotd,
   race: () => openPanel('Race', 'buildRace', undefined, app),
   stats: () => openPanel('Statistics', 'buildStats', { wide: true }, app),
   appearance: () => openPanel('Appearance', 'buildAppearance', undefined, app),
@@ -2000,7 +1978,7 @@ function wireAnnouncements() {
   startAnnouncements({
     idle: timerIdle,
     // Panels, dialogs, the SOTD intro, and the support card: one thing at a time.
-    blocked: () => modalOpen() || !!document.querySelector('.sotd-intro, dialog[open], .coffee-nudge'),
+    blocked: () => modalOpen() || !!document.querySelector('dialog[open], .coffee-nudge'),
     inSotd: inSotdWindow,
     open: (id) => ANN_OPEN[id]?.(),
     anchor: (id) => {
@@ -4602,7 +4580,7 @@ const competeInputMode = (where) => app.settings[COMPETE_INPUT[where]]
 /* A Stackmat ignores timerInputLive, so the windows that shut the timer have
    to shut the mat too: in the SOTD window after your time is in, a mat solve
    was otherwise an ordinary solve on top of the "already done" line. */
-const stackmatShut = () => !!(loadingSession || app.layoutEditor?.editing || raceCtl()?.locked() || dailyCtl()?.locked());
+const stackmatShut = () => !!(loadingSession || $('.sotd-intro') || app.layoutEditor?.editing || raceCtl()?.locked() || dailyCtl()?.locked());
 
 /** Re-apply the input source only when the one running is not the one there should be. Never mid-solve. */
 function syncInputMode() {
@@ -6397,7 +6375,7 @@ const isTyping = () => {
   // whole keyboard — spacebar included — goes dead.
   return editable && a.offsetParent !== null;
 };
-const modalOpen = () => !!app.layoutEditor?.editing || competitionOpen() || drawerOpen() || paletteOpen() || popoverOpen() || shareOpen() || reconOpen() || xp1Open() || announcementModal() || replayOpen();
+const modalOpen = () => !!app.layoutEditor?.editing || !!$('.sotd-intro') || competitionOpen() || drawerOpen() || paletteOpen() || popoverOpen() || shareOpen() || reconOpen() || xp1Open() || announcementModal() || replayOpen();
 
 /* Swipe the scramble on a touch screen, the way csTimer does: left for the
    next one, right for the one before. Only on #scramble-zone, which is outside
@@ -6787,12 +6765,6 @@ function wireChrome() {
     ]);
   });
 
-  $('#btn-recon').addEventListener('click', () => openRecon({
-    scramble: app.scramble?.scramble || '',
-    title: t('Reconstruct'),
-    library: reconLibrary(),
-  }));
-  $('#btn-xp1').addEventListener('click', () => openXp1());
   $('#btn-stats').addEventListener('click', () => openPanel('Statistics', 'buildStats', { wide: true }, app));
   $('#btn-gear').addEventListener('click', () => openPanel('Your cubes', 'buildGear', { wide: true }, app));
   $('#btn-theme').addEventListener('click', () => openPanel('Appearance', 'buildAppearance', undefined, app));
@@ -6802,7 +6774,6 @@ function wireChrome() {
   $('#vcube-tools')?.addEventListener('keydown', e => e.stopPropagation());
   $('#btn-spotify').addEventListener('click', () => openPanel('Spotify', 'buildSpotify', undefined, app));
   $('#btn-race').addEventListener('click', () => openPanel('Race', 'buildRace', undefined, app));
-  $('#btn-daily').addEventListener('click', () => openSotd());
   syncSotdChip();
   // daily.js fires this the moment a result lands, so the chip goes without
   // waiting for the window to be closed.
@@ -6920,7 +6891,7 @@ function wireChrome() {
   // clickable, and the position survives a reload.
   cubeDrag = makeDraggable($('#panel-cube'), {
     handle: '#cube-grip',
-    enabled: () => !app.layoutEditor,
+    enabled: () => !app.layoutEditor?.active,
     get: () => app.settings.cubePos,
     // Where the preview sits decides how far up the rails have to stop, so the
     // rails are re-measured the moment it lands somewhere new.
