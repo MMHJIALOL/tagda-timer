@@ -25,7 +25,7 @@ import { mountMetro, metroExternal } from './metro.js';
 import { keepAwake } from './wakelock.js';
 import { initReplay, syncReplay, takeClip, hasReplay, openReplay, replayOpen, replayEnabled,
          onReplayChange, replayStatus, replaySupported, replayOff, setStackmatMic } from './replay.js';
-import { summarize, eff, DNF, isMoveResult, resultsFor, bestSingle, bestAvg, currentAvg, trimmedIndices, byCase, sessionBests, rollingSeries, statWindow, STAT_LABELS, goalProgress, bpaWpa, virtualTps } from './stats.js';
+import { summarize, eff, DNF, isMoveResult, resultsFor, bestSingle, bestAvg, currentAvg, trimmedIndices, byCase, sessionBests, rollingSeries, statWindow, STAT_LABELS, goalProgress, bpaWpa, virtualTps, averageRecordImprovements } from './stats.js';
 import { AVG_MIN, historyAverages, statisticsAverages, recordAverages } from './average-settings.js';
 import { solveAverageRecords } from './solve-records.js';
 import { averageHeading, editAverage, setAverageEditing } from './average-editor.js';
@@ -2905,6 +2905,18 @@ async function recordSolve({ timeMs, penalty = 'none', inspectionMs = 0, splits 
     relaySplits = relayParts.map(p => p.splitMs);
     renderRelayRail();
   }
+  /* Records are worked out here, on the stopping press, from the list as it
+     stood before this solve — and celebrated here too. Waiting for the
+     database write, case grading, the next scramble and a full re-render first
+     put the confetti a visible beat behind the digits, and a press that started
+     the next attempt in that gap lost the celebration altogether. */
+  const comparable = resultsFor(app.solves, isMoveResult(solve));
+  const prevBest = bestSingle(comparable);
+  const result = eff(solve);
+  const bestSingleRecord = solve.sessionId === app.session.id && prevBest !== null && result < prevBest;
+  const sizes = recordAverages(app.settings);
+  if (solve.sessionId === app.session.id) celebrateAtStop(solve, result, bestSingleRecord, comparable, sizes);
+
   // Membership and the solve commit atomically before any UI or replay keeps it.
   let inCompetition = false;
   try { if (!smartCapture && sameContext) inCompetition = await recordCompetitionSolve(solve); }
@@ -2927,11 +2939,6 @@ async function recordSolve({ timeMs, penalty = 'none', inspectionMs = 0, splits 
     if (smartCapture && !locallySaved) throw new Error(t('Solve is unsaved. Retry or export recovery.'));
     return;
   }
-  const comparable = resultsFor(app.solves, isMoveResult(solve));
-  const prevBest = bestSingle(comparable);
-  const result = eff(solve);
-  const bestSingleRecord = prevBest !== null && result < prevBest;
-  const sizes = recordAverages(app.settings);
   if (!app.solves.some(s => s.id === solve.id)) app.solves.push(solve);
   app.sessionCounts.set(solve.sessionId, app.solves.length);
 
@@ -2968,7 +2975,6 @@ async function recordSolve({ timeMs, penalty = 'none', inspectionMs = 0, splits 
   }
   // The daily count includes all events and only runs when signed in.
   daily?.pushCount();
-  if (bestSingleRecord && app.settings.soundOnPB) chime();
 
   const latest = () => sameSession() && app.solves.at(-1) === solve;
   await paintSolveResult();
@@ -2977,24 +2983,9 @@ async function recordSolve({ timeMs, penalty = 'none', inspectionMs = 0, splits 
   // four thousand. Folding the times strip back to its top page keeps recording
   // a solve cheap however far back you had scrolled to read old ones.
   if (latest()) {
-    const averages = solveAverageRecords(comparable, solve, sizes);
     resetHistoryWindow({ preserveRows: true });
     showDelta(solve);
     renderAll();
-    const goalHit = goalJustHit();
-    if (goalHit !== null) {
-      const g = app.session.goal;
-      celebratePB(g.stat, goalHit, `Goal hit: sub-${goalTarget(g.value)} ${g.stat}!`);
-    }
-    const averagePBs = await averages;
-    if (latest() && eff(solve) === result && goalHit === null
-        && (timer.state === 'idle' || timer.state === 'cooldown')) {
-      const pbs = bestSingleRecord ? [['single', result], ...averagePBs] : averagePBs;
-      if (pbs.length) {
-        if (!bestSingleRecord && app.settings.soundOnPB) chime();
-        celebratePB(...pbs[0], undefined, pbs);
-      }
-    }
   }
   if (smartCapture && !locallySaved) throw new Error(t('Solve is unsaved. Retry or export recovery.'));
 }
@@ -3132,11 +3123,13 @@ function goalTarget(v, moves = movesStats()) {
 
 /**
  * The result that beat the session goal for the first time, or null. Marks the
- * goal as hit on the session so it only fires once.
+ * goal as hit on the session so it only fires once. `solves` is the session as
+ * it is about to be — on the stopping press the new solve is not in it yet.
  */
-function goalJustHit() {
+function goalJustHit(solves = app.solves) {
   const s = app.session, g = s?.goal;
-  const p = g && !g.hitAt && (g.moves ?? movesStats()) === movesStats() ? goalProgress(statsSolves(), g) : null;
+  const p = g && !g.hitAt && (g.moves ?? movesStats()) === movesStats()
+    ? goalProgress(resultsFor(solves, movesStats()), g) : null;
   if (!p?.hit) return null;
   g.hitAt = Date.now();
   Sessions.put(s).catch(err => console.warn('[goal] not saved', err));
@@ -3212,6 +3205,38 @@ function editSession(anchor, s) {
   popover(anchor, [{ title: t('Edit session') }, { node: form }]);
   name.focus();
   name.select();
+}
+
+/**
+ * The goal / personal-best celebration for a solve that has just stopped,
+ * started on the stopping press itself rather than after the solve has been
+ * saved, graded and re-rendered. Not awaited: nothing after it waits on it.
+ */
+async function celebrateAtStop(solve, result, bestSingleRecord, comparable, sizes) {
+  const goalHit = goalJustHit([...app.solves, solve]);
+  if (goalHit !== null) {
+    const g = app.session.goal;
+    celebratePB(g.stat, goalHit, `Goal hit: sub-${goalTarget(g.value)} ${g.stat}!`);
+    return;
+  }
+  const fire = (averagePBs) => {
+    const pbs = bestSingleRecord ? [['single', result], ...averagePBs] : averagePBs;
+    if (!pbs.length) return false;
+    if (app.settings.soundOnPB) chime();
+    celebratePB(...pbs[0], undefined, pbs);
+    return true;
+  };
+  /* The short averages are worked out right here, synchronously, so they are
+     named in the same instant. Only a long session's ao50+ goes to the worker
+     (see solve-records.js), and nothing waits for it: it can only start a
+     celebration when nothing else already has. */
+  const late = sizes.filter(n => n >= 50 && comparable.length - n >= 250);
+  const now = sizes.filter(n => !late.includes(n));
+  if (fire(averageRecordImprovements(comparable, solve, now)) || !late.length) return;
+  const averagePBs = await solveAverageRecords(comparable, solve, late).catch(() => []);
+  // Late, so only if it is still the result on screen and no attempt is under way.
+  if (solve.sessionId === app.session.id && app.solves.at(-1) === solve && eff(solve) === result
+      && (timer.state === 'idle' || timer.state === 'cooldown')) fire(averagePBs);
 }
 
 function celebratePB(kind, value, title, records = [[kind, value]]) {
