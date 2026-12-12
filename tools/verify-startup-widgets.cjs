@@ -24,6 +24,28 @@ async function setup(browser, options) {
   return { context, page, errors };
 }
 
+async function delayedLanguageBoot(browser) {
+  const { context, page, errors } = await setup(browser);
+  const language = gate();
+  try {
+    await page.addInitScript(() => localStorage.setItem('tdt-lang', 'es'));
+    await page.route('**/locales/es.js', async route => { await language.wait; await route.continue(); });
+    const requested = page.waitForRequest('**/locales/es.js');
+    await page.goto(base, { waitUntil: 'domcontentloaded' });
+    await requested;
+    await expect(page.locator('#boot-error')).toBeHidden();
+    language.release();
+    await page.waitForFunction(() => !!window.tagdatimer?.scramble?.official);
+    await expect(page.locator('html')).toHaveAttribute('lang', 'es');
+    await expect(page.locator('#boot-error')).toBeHidden();
+    assert.deepEqual(errors, []);
+    console.log('PASS: the startup guard waits for the saved language before reporting a failure');
+  } finally {
+    language.release();
+    await context.close();
+  }
+}
+
 async function phoneWidgets(browser) {
   const { context, page, errors } = await setup(browser, {
     viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
@@ -205,6 +227,7 @@ async function sotdIntro(browser, { submitted = false, reducedMotion = 'no-prefe
 (async () => {
   const browser = await chromium.launch({ headless: true });
   try {
+    await delayedLanguageBoot(browser);
     await earlyClick(browser, 'btn-recon', '#recon');
     await earlyClick(browser, 'btn-xp1', '#xp1');
     await earlyClick(browser, 'btn-daily', 'body.sotd #sotd-board');

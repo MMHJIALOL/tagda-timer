@@ -38,17 +38,17 @@
      import hint in Settings over a main.js that has never heard of CubeDesk.
      vercel.json also serves /css/ as `max-age=31536000, immutable`, so a
      stylesheet there will not even be asked about for a year without it. -->
-<link rel="modulepreload" href="js/main.js?v=199">
-<link rel="stylesheet" href="css/fonts.css?v=199">
-<link rel="stylesheet" href="css/tokens.css?v=199">
-<link rel="stylesheet" href="css/base.css?v=199">
-<link rel="stylesheet" href="css/components.css?v=199">
-<link rel="stylesheet" href="css/interactive-layout.css?v=199">
-<link rel="stylesheet" href="css/smart-cube.css?v=199">
-<link rel="stylesheet" href="css/announce.css?v=199">
+<link rel="modulepreload" href="js/main.js?v=200">
+<link rel="stylesheet" href="css/fonts.css?v=200">
+<link rel="stylesheet" href="css/tokens.css?v=200">
+<link rel="stylesheet" href="css/base.css?v=200">
+<link rel="stylesheet" href="css/components.css?v=200">
+<link rel="stylesheet" href="css/interactive-layout.css?v=200">
+<link rel="stylesheet" href="css/smart-cube.css?v=200">
+<link rel="stylesheet" href="css/announce.css?v=200">
 <!-- Phones only: the same query as js/phone.js. A desktop or tablet never
      applies a rule from it, and does not wait on it to paint. -->
-<link rel="stylesheet" href="css/phone.css?v=199" media="(max-width: 640px)">
+<link rel="stylesheet" href="css/phone.css?v=200" media="(max-width: 640px)">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/logo-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/logo-192.png">
@@ -118,6 +118,16 @@
     };
   })();
 </script>
+<!-- These eager modules lead to more imports. Fetch them alongside the
+     entry point so the first scramble waits on fewer network round trips. -->
+<link rel="modulepreload" href="js/competition.js">
+<link rel="modulepreload" href="js/phoneshell.js">
+<link rel="modulepreload" href="js/scramble.js">
+<link rel="modulepreload" href="js/alglibrary.js">
+<link rel="modulepreload" href="js/announcer.js">
+<link rel="modulepreload" href="js/competition-replay.js">
+<link rel="modulepreload" href="js/admins.js">
+<link rel="modulepreload" href="js/moderation.js">
 </head>
 <body>
 
@@ -866,7 +876,6 @@
   </div>
 </div>
 
-<script id="timer-entry" type="module" src="js/main.js?v=199"></script>
 <script>
 (function () {
   var isFile = location.protocol === 'file:';
@@ -916,20 +925,16 @@
     }).then(done, done);
     return true;
   }
-  window.addEventListener('error', function (e) {
-    if (!window.__tdtBooted && e.message && /module|import/i.test(e.message)) {
-      if (/SyntaxError/.test(e.message) && heal()) return;
-      fail('A script could not be loaded: ' + e.message);
-    }
-  }, true);
-  document.getElementById('timer-entry').addEventListener('error', function () {
-    if (!healing) fail('The browser could not load the timer scripts.');
-  });
-  // DOMContentLoaded waits for the entry module, even on a slow connection.
-  document.addEventListener('DOMContentLoaded', function () {
-    if (!window.__tdtBooted && !healing) fail('The timer could not finish starting.');
-  }, { once: true });
+  window.__tdtBootModuleError = function (err) {
+    if (err instanceof SyntaxError && heal()) return;
+    fail('The browser could not load the timer scripts: ' + ((err && err.message) || err));
+  };
 })();
 </script>
+<script type="module">
+  // Import completion includes asynchronous dependencies such as the saved language.
+  if (location.protocol !== 'file:') import('./js/main.js?v=200').catch(window.__tdtBootModuleError);
+</script>
+<script nomodule>window.__tdtBootFail("This browser does not support JavaScript modules.");</script>
 </body>
 </html>
