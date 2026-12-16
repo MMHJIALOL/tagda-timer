@@ -1,5 +1,5 @@
 import { t } from './i18n.js';
-import { SmartStream, SOLVED, SCHEMA, MAX_MOVES, MAX_RAW, MAX_BYTES, scrambleState, timeline, validateCapture, ganCubeInfo } from './smart-cube-core.js';
+import { SmartStream, SOLVED, SCHEMA, MAX_MOVES, MAX_RAW, MAX_BYTES, scrambleState, timeline, validateCapture, smartCubeInfo } from './smart-cube-core.js';
 import { SmartPreview, faceletsTransformation } from './smart-cube-preview.js';
 import { ScrambleGuide, highlightScramble } from './smart-cube-scramble.js';
 import { KV, Solves, SmartCaptures, hasUnsavedLocalChange } from './db.js';
@@ -347,7 +347,7 @@ export class SmartCubeController {
     ]);
     this.render();
   }
-  get deviceInfo() { return ganCubeInfo(this.hardware, this.deviceName, !!this.latestGyro); }
+  get deviceInfo() { return smartCubeInfo(this.hardware, this.deviceName, !!this.latestGyro); }
   render() {
     if(document.hidden)return;
     this.host.dataset.attempt=this.attemptState;this.host.dataset.connected=String(!!this.connection);

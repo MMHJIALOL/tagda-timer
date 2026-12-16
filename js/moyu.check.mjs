@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { adaptMoyuCube, UNSUPPORTED_CUBE } from '../vendor/moyu/moyu.js';
-import { ganCubeInfo } from './smart-cube-core.js';
+import { smartCubeInfo } from './smart-cube-core.js';
 
 const fake = (deviceName, id = 'moyu32') => {
   const calls = [];
@@ -28,5 +28,5 @@ test('other brands and the MoYu 2x2 are disconnected and refused', async () => {
 });
 
 test('MoYu cubes get a readable name', () => {
-  assert.equal(ganCubeInfo({ hardwareName: 'WCU_MY32' }).name, 'MoYu WeiLong AI');
+  assert.equal(smartCubeInfo({ hardwareName: 'WCU_MY32' }).name, 'MoYu WeiLong AI');
 });
