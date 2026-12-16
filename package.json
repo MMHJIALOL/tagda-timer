@@ -28,7 +28,8 @@
     "test:site": "node tools/verify-site.cjs",
     "test:subsets": "node tools/verify-subsets.mjs",
     "build:smart-cube": "node tools/build-smart-cube.mjs",
-    "test:smart-cube": "node --test js/smart-cube.check.mjs js/gan-carry4.check.mjs",
+    "build:moyu": "node tools/build-moyu.mjs",
+    "test:smart-cube": "node --test js/smart-cube.check.mjs js/gan-carry4.check.mjs js/moyu.check.mjs",
     "test:gan-carry4": "node --test js/gan-carry4.check.mjs",
     "test:gan-carry4-browser": "node tools/verify-gan-carry4-browser.mjs",
     "test:gan-carry4-main": "node tools/verify-gan-carry4-main.mjs",
@@ -49,6 +50,7 @@
     "fake-indexeddb": "6.2.5"
   },
   "dependencies": {
-    "gan-web-bluetooth": "3.0.2"
+    "gan-web-bluetooth": "3.0.2",
+    "smartcube-web-bluetooth": "github:poliva/smartcube-web-bluetooth#2077416d6c828ec926dee424cf1bbfe4c0f25a47"
   }
 }

@@ -153,13 +153,13 @@ another timing input offers **Use cube**. Pairing changes the timing input only
 after an initial cube state is received; cancelling keeps the previous input.
 Disconnecting through either row returns smart cube input to the keyboard.
 
-Opening a row prepares the protocol before enabling Connect cube, so the click
+Opening a row prepares the protocol before enabling Connect GAN, so the click
 opens the browser chooser with user activation intact. Connection state,
 hardware labels and battery updates reach both panels without a redraw.
 Drawer cleanup removes connection listeners and cancels stale gear rendering.
 
 Local hardware test: open `http://127.0.0.1:5388/` in Chrome or Edge, choose
-**Cube → Connect cube** or **Settings → Bluetooth cube → Connect cube**, then
+**Cube → Connect GAN** or **Settings → Bluetooth cube → Connect GAN**, then
 select the GAN cube in the native Bluetooth picker. Close the drawer, apply the
 displayed 3×3 scramble and solve. This URL serves the real timer and protocol;
 `smart-cube-placement-demo.html` remains a simulated UI study.

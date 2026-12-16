@@ -30,7 +30,7 @@ const base = process.argv[2] || 'http://localhost:5186';
       app.scramble.scramble='R U F';window.__cubeInitial=scrambleState('R U F');
       app.setSetting('inputMode','smart');
     });
-    const connect=page.getByRole('button',{name:'Connect cube',exact:true});await connect.waitFor({timeout:10000}).catch(async e=>{await page.screenshot({path:'docs/smart-cube-debug.png'});console.log(await page.evaluate(()=>({errors:document.querySelector('#boot-error')?.textContent,input:document.body.dataset.input,wrap:document.querySelector('#smart-cube-wrap')?.outerHTML.slice(0,1000),zone:document.querySelector('#timer-zone')?.getBoundingClientRect().toJSON()})));console.log(errors);throw e;});await page.waitForFunction(()=>!document.querySelector('#smart-cube-wrap button').disabled);await connect.click();
+    const connect=page.getByRole('button',{name:'Connect GAN',exact:true});await connect.waitFor({timeout:10000}).catch(async e=>{await page.screenshot({path:'docs/smart-cube-debug.png'});console.log(await page.evaluate(()=>({errors:document.querySelector('#boot-error')?.textContent,input:document.body.dataset.input,wrap:document.querySelector('#smart-cube-wrap')?.outerHTML.slice(0,1000),zone:document.querySelector('#timer-zone')?.getBoundingClientRect().toJSON()})));console.log(errors);throw e;});await page.waitForFunction(()=>!document.querySelector('#smart-cube-wrap button').disabled);await connect.click();
     await page.waitForFunction(()=>document.querySelector('#smart-cube-wrap').dataset.attempt==='inspection');
     assert.deepEqual(await page.evaluate(()=>{
       const c=tagdatimer.smartCubeController();

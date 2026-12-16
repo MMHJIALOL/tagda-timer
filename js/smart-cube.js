@@ -16,12 +16,13 @@ export class SmartCubeController {
     host.classList.add('smart-live');
     const header=document.createElement('div');header.className='smart-live-header';
     this.status=document.createElement('span');this.status.role='status';this.status.className='smart-connection';this.status.setAttribute('aria-live','polite');
-    this.connectButton=button('Connect cube',()=>this.connection?this.disconnect():this.connect());this.connectButton.className='smart-live-connect';
+    this.connectButton=button('Connect GAN',()=>this.connection?this.disconnect():this.connect());this.connectButton.className='smart-live-connect';
     this.settingsButton=button('Cube settings',openSettings);
     this.settingsButton.className='smart-device-settings';
     this.settingsButton.title=t('Cube settings');this.settingsButton.setAttribute('aria-label',t('Cube settings'));
     this.settingsButton.innerHTML='<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="M9 3h6l1 3 3 1 2 5-2 5-3 1-1 3H9l-1-3-3-1-2-5 2-5 3-1z"/><circle cx="12" cy="12" r="3"/></svg>';
-    header.append(this.status,this.connectButton,this.settingsButton);
+    this.moyuButton=button('Connect MoYu',()=>this.connect('moyu'));this.moyuButton.className='smart-live-connect';
+    header.append(this.status,this.connectButton,this.moyuButton,this.settingsButton);
     const previewHost=document.createElement('div');previewHost.className='smart-live-cube';this.preview=new SmartPreview(previewHost);
     this.message=document.createElement('p');this.message.className='smart-live-message';
     this.progress=document.createElement('div');this.progress.className='smart-scramble-progress';this.progress.innerHTML='<span></span>';
@@ -61,7 +62,7 @@ export class SmartCubeController {
     this.preview.net(!!settings.smartCubeNet || matchMedia('(prefers-reduced-motion: reduce)').matches);
   }
   async calibrate() {
-    if (!this.connection || !window.confirm(t('Physically solve the cube first. Confirm that all six faces are solved before resetting its internal state.'))) return;
+    if (!this.connection || this.connection.canReset === false || !window.confirm(t('Physically solve the cube first. Confirm that all six faces are solved before resetting its internal state.'))) return;
     this.interrupt('Cube calibration');
     this.lastCapture = null;
     this.stream.reset();
@@ -136,16 +137,19 @@ export class SmartCubeController {
     this.active = { id: crypto.randomUUID(), solveId: '', schemaVersion: SCHEMA, revision: 0,
       ownerUid: this.frozen.ownerUid || null, createdAt: Date.now(), createdMonotonic: at, context: structuredClone(this.frozen),
       initialFacelets: initial, scrambleVerified: initial === this.target,
-      timingConvention: 'first-turn-to-final-turn', connections: [{ epoch: this.epoch, deviceModel: this.deviceInfo.name, hardware: structuredClone(this.hardware || {}) }],
+      timingConvention: 'first-turn-to-final-turn', connections: [{ epoch: this.epoch, brand: this.brand, deviceModel: this.deviceInfo.name, hardware: structuredClone(this.hardware || {}) }],
       moves: [], rawEvents: [...this.stream.pendingSnapshots.values()].map(p=>p.raw), qualityIssues: [], annotations: [], analysisConfig: { profile: 'auto', crossFace: 'auto', pauseThresholdMs: 500 }, analysisVersion: 1 };
     this.active.solveId = this.active.id;
   }
-  async connect() {
-    if (!this.protocol || this.connection || ['requesting permission','connecting'].includes(this.connectionState)) return;
-    const epoch = ++this.epoch; this.connectionState = 'requesting permission'; this.render();
+  async connect(brand = 'gan') {
+    const protocol = brand === 'moyu' ? this.moyu : this.protocol;
+    if (!protocol || this.connection || ['requesting permission','connecting'].includes(this.connectionState)) return;
+    const epoch = ++this.epoch; this.brand = brand; this.activeProtocol = protocol;
+    this.connectionState = 'requesting permission'; this.render();
     try {
       // No await before this call: requestDevice retains click activation.
-      const pending = this.protocol.connectGanCube(async (device, fallback) => {
+      const open = brand === 'moyu' ? protocol.connectCube : protocol.connectGanCube;
+      const pending = open(async (device, fallback) => {
         if (epoch !== this.epoch) return null;
         this.connectionState='connecting';this.render();
         if (!fallback) return null;
@@ -197,7 +201,7 @@ export class SmartCubeController {
       if (epoch !== this.epoch) return;
       await this.disconnect();
       this.connectionState = error.name === 'NotFoundError' ? 'chooser cancelled' : error.name === 'NotAllowedError' || error.name === 'SecurityError' ? 'permission denied' : 'connection error';
-      this.notice(`${t(this.connectionState)}: ${error.message}`); this.render();
+      this.notice(`${t(this.connectionState)}: ${t(error.message)}`); this.render();
     }
   }
   async requestState() {
@@ -291,7 +295,7 @@ export class SmartCubeController {
   async finish(completeness) {
     const active = this.active; if (!active) return;
     this.active = null; this.attemptState = 'finalising'; this.timer.reset();
-    const capture = { ...active, ...timeline(active.moves, this.protocol?.cubeTimestampLinearFit), completeness, rawEvents: this.evidence(active), endedAt: Date.now() };
+    const capture = { ...active, ...timeline(active.moves, (this.activeProtocol || this.protocol)?.cubeTimestampLinearFit), completeness, rawEvents: this.evidence(active), endedAt: Date.now() };
     const orientation=orientationTimeline(active.orientation,active.moves,capture.measuredDurationMs);
     if(orientation)capture.orientation=orientation;
     if (completeness !== 'complete') capture.penalty = 'DNF';
@@ -335,8 +339,13 @@ export class SmartCubeController {
     } catch (e) { this.notice(t('Recovery could not be read. Export local data before clearing storage.')); }
   }
   async load() {
-    try { this.protocol = await import('../vendor/gan/gan-3.0.2.js'); this.render(); }
-    catch { this.notice(t('Bluetooth code could not load. Check the connection and retry.')); }
+    // Both load up front: the Connect click has to reach requestDevice without awaiting.
+    const failed = () => { this.notice(t('Bluetooth code could not load. Check the connection and retry.')); return null; };
+    [this.protocol, this.moyu] = await Promise.all([
+      import('../vendor/gan/gan-3.0.2.js').catch(failed),
+      import('../vendor/moyu/moyu.js').catch(failed),
+    ]);
+    this.render();
   }
   get deviceInfo() { return ganCubeInfo(this.hardware, this.deviceName, !!this.latestGyro); }
   render() {
@@ -346,8 +355,10 @@ export class SmartCubeController {
     const label=connected?(this.deviceName?.includes('Simulated')?'Demo cube':this.deviceInfo.name):t(this.connectionState);
     this.status.textContent=`${label}${connected&&this.battery!=null?` · ${this.battery}%`:''}`;
     this.status.classList.toggle('on',connected);
-    text(this.connectButton,this.connection?'Disconnect':'Connect cube');
+    text(this.connectButton,this.connection?'Disconnect':'Connect GAN');
     this.connectButton.disabled=!this.protocol||this.connectionState==='unsupported'||['requesting permission','connecting'].includes(this.connectionState);
+    this.moyuButton.hidden=!!this.connection;
+    this.moyuButton.disabled=!this.moyu||this.connectButton.disabled;
     this.settingsButton.hidden=!connected;
     if (this.reportedConnection !== connected) {
       this.reportedConnection = connected;

@@ -137,7 +137,7 @@ Five sources, one at a time, chosen in Settings → Timing input:
   without making a turn; dragging also saves the resulting view. **Reset view**
   and **Reset keys** restore those controls independently. Starting orientation
   follows the trainer by default and changes an active solve only on its next reset.
-- **Smart cube (GAN)**: standard 3×3 practice with first-turn-to-solved timing.
+- **Smart cube (GAN, MoYu WeiLong AI)**: standard 3×3 practice with first-turn-to-solved timing.
   Completed scramble moves turn green; a wrong turn shows corrective moves.
   Click a saved time for move playback and solve analysis. While connected,
   Settings → Smart cube controls preview size and rear sticker visibility.
@@ -1098,7 +1098,7 @@ enforced: [ADMIN.md](ADMIN.md).
 
 ## Not in this version
 
-Bluetooth smart timers and smart-cube protocols other than GAN.
+Bluetooth smart timers and smart-cube protocols other than GAN and MoYu WeiLong AI.
 
 Fewest Moves has no NISS helper, insertion finder or skeleton tools. It gives you the
 clock, the box, the move count and an honest verdict; the thinking is yours. It is also

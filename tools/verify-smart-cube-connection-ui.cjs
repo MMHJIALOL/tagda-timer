@@ -55,7 +55,7 @@ const base = process.argv[2] || 'http://127.0.0.1:5388';
       tagdatimer.setSetting('bgMode','solid');
     });
     const row = page.locator('#drawer-body .smart-device-row');
-    const connect = row.getByRole('button',{name:'Connect cube',exact:true});
+    const connect = row.getByRole('button',{name:'Connect GAN',exact:true});
 
     await page.locator('#btn-settings').click();
     await connect.waitFor();
@@ -128,7 +128,7 @@ const base = process.argv[2] || 'http://127.0.0.1:5388';
       });
       const phoneRow = phone.locator('#drawer-body .smart-device-row');
       await phone.waitForFunction(() => !document.querySelector('.smart-device-connect')?.disabled);
-      await phoneRow.getByRole('button',{name:'Connect cube',exact:true}).click();
+      await phoneRow.getByRole('button',{name:'Connect GAN',exact:true}).click();
       await phoneRow.getByText('Connected',{exact:true}).waitFor();
       await phoneRow.scrollIntoViewIfNeeded();
       const fits = await phoneRow.evaluate(element => {
@@ -153,7 +153,7 @@ const base = process.argv[2] || 'http://127.0.0.1:5388';
     });
     const unavailable=noBluetooth.locator('.smart-device-row');
     await unavailable.getByText('Bluetooth unavailable',{exact:true}).waitFor();
-    assert.equal(await unavailable.getByRole('button',{name:'Connect cube',exact:true}).isDisabled(),true);
+    assert.equal(await unavailable.getByRole('button',{name:'Connect GAN',exact:true}).isDisabled(),true);
     console.log('PASS: unsupported browser explains Bluetooth availability and disables pairing');
     await unsupported.close();
     await context.close();

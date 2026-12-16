@@ -2876,8 +2876,8 @@ async function recordSolve({ timeMs, penalty = 'none', inspectionMs = 0, splits 
     ...(smartCapture ? {
       id: smartCapture.id, sessionId: smartCapture.context.sessionId, event: '333', mode: 'wca',
       scramble: smartCapture.context.scramble, createdAt: smartCapture.createdAt, caseId: null, caseName: null,
-      smartCube: { schemaVersion: 1, captureId: smartCapture.id, source: smartCapture.simulated ? 'simulation' : 'gan',
-        deviceModel: smartCapture.connections[0]?.deviceModel || 'GAN', completeness: smartCapture.completeness,
+      smartCube: { schemaVersion: 1, captureId: smartCapture.id, source: smartCapture.simulated ? 'simulation' : smartCapture.connections[0]?.brand || 'gan',
+        deviceModel: smartCapture.connections[0]?.deviceModel || 'Smart cube', completeness: smartCapture.completeness,
         timingMethod: smartCapture.timingMethod, timingQuality: smartCapture.timingQuality,
         qtm: smartCapture.moves.reduce((n,m)=>n+(m.move.endsWith('2') ? 2 : 1),0), analysisVersion: 1 },
     } : {}),
@@ -4765,10 +4765,10 @@ document.addEventListener('smart-cube-connection-change', event => {
   smartCubeInputRequested = false;
   if (app.settings.inputMode !== 'smart') app.setSetting('inputMode', 'smart');
 });
-app.connectSmartCube = () => {
+app.connectSmartCube = brand => {
   if (!smartCube?.protocol) return Promise.reject(new Error(t('Bluetooth is still loading. Try again.')));
   smartCubeInputRequested = true;
-  return smartCube.connect().finally(() => {
+  return smartCube.connect(brand).finally(() => {
     // FACELETS can arrive after the initial command resolves. Keep the intent
     // until that verified state arrives, or until pairing has failed/cancelled.
     if (!smartCube.connection || smartCube.connectionState === 'connected') smartCubeInputRequested = false;

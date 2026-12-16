@@ -1155,14 +1155,16 @@ function bluetoothCubeRow(app) {
   const icon = el('span', { class:'smart-device-icon', 'aria-hidden':'true', html:
     '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"><path d="m7 7 10 10-5 4V3l5 4L7 17"/></svg>' });
   const name = el('span', { class:'smart-device-name', text:t('Connect smart cube') });
-  const detail = el('span', { class:'sub', text:t('Pair a GAN cube via Bluetooth · standard 3×3 practice') });
+  const detail = el('span', { class:'sub', text:t('Pair a GAN or MoYu cube via Bluetooth · standard 3×3 practice') });
   const status = el('span', { class:'smart-device-state', role:'status', 'aria-live':'polite' });
-  const connect = el('button', { type:'button', class:'smart-device-connect', text:t('Connect cube'), disabled:true });
+  const connect = el('button', { type:'button', class:'smart-device-connect', text:t('Connect GAN'), disabled:true });
+  const moyu = el('button', { type:'button', class:'smart-device-connect smart-device-moyu', text:t('Connect MoYu'), disabled:true,
+    onclick:() => run(() => app.connectSmartCube('moyu')) });
   const configure = el('button', { type:'button', class:'ghost-btn sm', text:t('Configure'), hidden:true,
     onclick:() => app.openSmartCubeSettings() });
   const disconnect = el('button', { type:'button', class:'ghost-btn sm', text:t('Disconnect'), hidden:true,
     onclick:() => run(() => app.disconnectSmartCube()) });
-  const actions = el('div', { class:'smart-device-actions' }, connect, configure, disconnect);
+  const actions = el('div', { class:'smart-device-actions' }, connect, moyu, configure, disconnect);
   const element = el('div', { class:'row smart-device-row', dataset:{searchLabel:'Bluetooth cube'} },
     icon, el('div', { class:'lbl' }, name, detail, status), actions);
 
@@ -1181,15 +1183,17 @@ function bluetoothCubeRow(app) {
     detail.textContent = unsupported ? t('Bluetooth needs Chrome or Edge on localhost or HTTPS.') :
       connected ? [controller.battery == null ? t('Bluetooth connected') : t('{n}% battery', {n:controller.battery}),
         app.settings.inputMode === 'smart' ? t('Smart cube input') : t('Another timing input is selected')].join(' · ') :
-      t('Pair a GAN cube via Bluetooth · standard 3×3 practice');
+      t('Pair a GAN or MoYu cube via Bluetooth · standard 3×3 practice');
     status.textContent = failure || (preparing ? t('Preparing Bluetooth…') : unsupported ? t('Bluetooth unavailable') :
       warmingUp ? t('Make one slow turn and undo it, then wait for the cube state') :
       connected ? t('Connected') : busy ? t(state === 'requesting permission' ? 'Choose your cube in the Bluetooth picker…' : 'Connecting…') :
       state === 'chooser cancelled' ? t('Pairing cancelled. You can try again.') :
       ['connection error','permission denied','initial state missing'].includes(state) ? t(state) : t('Not connected'));
     connect.hidden = attached && (!connected || app.settings.inputMode === 'smart');
-    connect.textContent = t(connected ? 'Use cube' : failure ? 'Retry' : 'Connect cube');
+    connect.textContent = t(connected ? 'Use cube' : failure ? 'Retry' : 'Connect GAN');
     connect.disabled = preparing || busy || unsupported || (!controller?.protocol && !failure);
+    moyu.hidden = attached;
+    moyu.disabled = preparing || busy || unsupported || !controller?.moyu;
     configure.hidden = !connected;
     disconnect.hidden = !attached;
     disconnect.disabled = false;
@@ -1258,7 +1262,7 @@ export function buildSmartCubeSettings(app) {
       group(t('Cube controls'),
         row(t('Camera'), action('Reset camera', () => controller.preview.reset()), t('also re-centres the gyroscope view')),
         row(t('Cube state'), action('Refresh cube state', () => controller.requestState())),
-        row(t('Calibration'), action('Calibrate solved cube', () => controller.calibrate()), t('only after physically solving all six faces')),
+        ...(controller.connection?.canReset === false ? [] : [row(t('Calibration'), action('Calibrate solved cube', () => controller.calibrate()), t('only after physically solving all six faces'))]),
         row(t('Timing input'), action('Switch to keyboard', () => { controller.switchInput(); back(); }))),
     );
     const connectionChanged = () => { if (controller.connectionState !== 'connected') back(); };

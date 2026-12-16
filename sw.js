@@ -18,7 +18,7 @@
    index.html on every deploy so users get it on their next visit instead.
    =========================================================== */
 
-const CACHE = 'tagda-v18'; // Refresh the centered clock and live resize code.
+const CACHE = 'tagda-v19'; // Add MoYu smart cube support.
 
 /* ponytail: time-based pickup of JS-only deploys; a build-step version file
    would make it instant if 3 days ever feels too slow. */
@@ -33,7 +33,8 @@ const PRECACHE = ['/', '/index.html',
   '/css/smart-cube.css?v=193', '/js/smart-cube.js', '/js/smart-cube-core.js', '/js/smart-cube-preview.js', '/js/smart-cube-scramble.js',
   '/js/smart-cube-analysis.js', '/js/smart-cube-algorithms.js', '/js/smart-cube-gyro.js', '/js/cube3.js',
   '/js/sync-auth.js', '/js/sync.js', '/js/sync-queue.js', '/js/inspection-setting.js',
-  '/js/algs.js', '/js/algsets.js', '/vendor/gan/gan-3.0.2.js'];
+  '/js/algs.js', '/js/algsets.js', '/vendor/gan/gan-3.0.2.js',
+  '/vendor/moyu/moyu.js'];
 
 /** Content-hashed or never-edited-in-place: safe to serve from cache forever. */
 function isImmutable(url) {

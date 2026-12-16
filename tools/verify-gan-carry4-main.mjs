@@ -25,7 +25,7 @@ try{
   await page.evaluate(()=>document.querySelector('#btn-settings').click());
   const row=page.locator('#drawer-body .smart-device-row');
   await page.waitForFunction(()=>!document.querySelector('.smart-device-connect')?.disabled);
-  await row.getByRole('button',{name:'Connect cube',exact:true}).click();
+  await row.getByRole('button',{name:'Connect GAN',exact:true}).click();
   await row.getByText('Make one slow turn and undo it, then wait for the cube state',{exact:true}).waitFor();
   assert.equal(await row.locator('.smart-device-name').textContent(),'GAN i Carry 4');
   assert.notEqual(await page.evaluate(()=>tagdatimer.settings.inputMode),'smart');

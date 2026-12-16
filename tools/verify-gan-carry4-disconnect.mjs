@@ -19,7 +19,7 @@ try{
     window.__carry4HistoryReplies=true;document.querySelector('#btn-settings').click();
   });
   await page.waitForFunction(()=>!document.querySelector('.smart-device-connect')?.disabled);
-  await page.locator('#drawer-body .smart-device-row').getByRole('button',{name:'Connect cube',exact:true}).click();
+  await page.locator('#drawer-body .smart-device-row').getByRole('button',{name:'Connect GAN',exact:true}).click();
   const states=[];
   for(const move of ['R',"R'"]){
     await page.evaluate(m=>window.__carry4Turn(m),move);await page.waitForTimeout(100);
