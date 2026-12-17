@@ -295,7 +295,8 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
       const isWrapped = url => new URL(url, location.href).pathname === '/js/wrapped-worker.js';
       const guarded = new Proxy(NativeWorker, { construct(Target, args) {
         if (!isWrapped(args[0])) return new Target(...args);
-        const stats = { type: args[1]?.type, sent: 0, received: 0, failures: 0, terminations: 0 };
+        const stats = { type: args[1]?.type, sent: 0, received: 0, failures: 0, terminations: 0,
+          batches: [], finals: 0, afterFinal: 0, privateContent: false, inputCount: 0, solveKeys: [], sessionKeys: [] };
         workerAudit.workers.push(stats);
         // Real module worker for computation; controllably stalled handle for
         // cancellation cases, with the same event interface as a platform Worker.
@@ -314,10 +315,18 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
         const terminate = worker.terminate?.bind(worker);
         worker.postMessage = (message, ...rest) => {
           stats.sent++;
-          stats.solveKeys = [...new Set(message.solves.flatMap(s => Object.keys(s)))].sort();
-          stats.sessionKeys = [...new Set(message.sessions.flatMap(s => Object.keys(s)))].sort();
-          stats.privateContent = JSON.stringify(message).includes('private-worker-poison');
-          stats.inputCount = message.solves.length;
+          if (stats.finals) stats.afterFinal++;
+          if (message.done) {
+            stats.finals++;
+            stats.sessionKeys = [...new Set(message.sessions.flatMap(s => Object.keys(s)))].sort();
+            stats.finalKeys = Object.keys(message).sort();
+          } else {
+            stats.batches.push(message.solves.length);
+            stats.inputCount += message.solves.length;
+            stats.solveKeys = [...new Set([...stats.solveKeys, ...message.solves.flatMap(s => Object.keys(s))])].sort();
+            stats.batchKeys = [...new Set([...(stats.batchKeys || []), ...Object.keys(message)])].sort();
+          }
+          stats.privateContent ||= JSON.stringify(message).includes('private-worker-poison');
           if (behavior === 'reject-message') throw new Error('Synthetic delivery failure');
           return postMessage?.(message, ...rest);
         };
@@ -367,8 +376,18 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
     for (const worker of workers) {
       assert.equal(worker.type, 'module');
       if (mode === 'no-worker') continue;
-      assert.equal(worker.sent, 1);
-      assert.ok(worker.inputCount === count || worker.inputCount === count - 1);
+      assert.equal(worker.afterFinal, 0, 'final envelope is last');
+      assert.ok(worker.batches.length > 0);
+      assert.ok(worker.batches.every(size => size > 0 && size <= 2000), 'bounded solve batches');
+      assert.deepEqual(worker.batchKeys, ['solves']);
+      assert.equal(worker.sent, worker.batches.length + worker.finals);
+      if (worker.finals) assert.deepEqual(worker.finalKeys, ['done', 'now', 'sessions', 'timeZone', 'year']);
+      if (worker.received) {
+        assert.equal(worker.finals, 1);
+        assert.ok(worker.inputCount === count || worker.inputCount === count - 1);
+      } else {
+        assert.ok(worker.inputCount <= count, 'aborted send cannot duplicate input');
+      }
       assert.equal(worker.privateContent, false);
       assert.ok(worker.solveKeys.every(k => ['id', 'sessionId', 'event', 'mode', 'createdAt',
         'timeMs', 'penalty', 'penaltyUpdatedAt', 'fmcMoves', 'inspectionMs', 'caseId', 'relay', 'race'].includes(k)));

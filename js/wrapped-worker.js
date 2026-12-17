@@ -1,10 +1,16 @@
 import { computeWrapped } from './wrapped-metrics.js';
 
-// One job; the page terminates this worker on result, cancel or form close.
+// One snapshot, streamed in small batches. The page terminates this worker
+// as soon as the job is complete or the recap is closed.
+const solves = [];
 self.addEventListener('message', ({ data }) => {
+  if (!data.done) {
+    solves.push(...data.solves);
+    return;
+  }
   try {
-    self.postMessage({ metrics: computeWrapped(data) });
+    self.postMessage({ metrics: computeWrapped({ ...data, solves }) });
   } catch {
     self.postMessage({ error: 'Could not build recap' });
   }
-}, { once: true });
+});

@@ -9,11 +9,15 @@ import { createWrappedCard, downloadWrappedCard, shareWrappedCard } from './wrap
 
 const WORKER_THRESHOLD = 5_000;
 const WORKER_TIMEOUT_MS = 25_000;
+const WORKER_BATCH_SIZE = 2_000;
 
 function computeOffThread({ solves, sessions, ...calendar }, signal) {
   return new Promise((resolve, reject) => {
     const worker = new Worker(new URL('./wrapped-worker.js', import.meta.url), { type: 'module' });
+    let settled = false;
     const finish = (callback, result) => {
+      if (settled) return;
+      settled = true;
       clearTimeout(timeout);
       signal.removeEventListener('abort', abort);
       worker.terminate();
@@ -30,22 +34,28 @@ function computeOffThread({ solves, sessions, ...calendar }, signal) {
       else fail();
     }, { once: true });
 
-    // Keep the clone small and don't send names, comments, scrambles, replays,
-    // or any account information. Comparability flags only need truthiness.
-    try {
-      worker.postMessage({
-        ...calendar,
-        solves: solves.map(s => s && ({
-          id: s.id, sessionId: s.sessionId, event: s.event, mode: s.mode,
-          createdAt: s.createdAt, timeMs: s.timeMs, penalty: s.penalty,
-          penaltyUpdatedAt: s.penaltyUpdatedAt, fmcMoves: s.fmcMoves,
-          inspectionMs: s.inspectionMs, caseId: !!s.caseId, relay: !!s.relay, race: !!s.race,
-        })),
+    // Never clone a whole busy year's object graph in one UI task.
+    // Send only the values the calculation reads, without names, comments,
+    // scrambles, replays or any account information.
+    async function sendSnapshot() {
+      for (let i = 0; i < solves.length; i += WORKER_BATCH_SIZE) {
+        if (settled) return;
+        worker.postMessage({
+          solves: solves.slice(i, i + WORKER_BATCH_SIZE).map(s => s && ({
+            id: s.id, sessionId: s.sessionId, event: s.event, mode: s.mode,
+            createdAt: s.createdAt, timeMs: s.timeMs, penalty: s.penalty,
+            penaltyUpdatedAt: s.penaltyUpdatedAt, fmcMoves: s.fmcMoves,
+            inspectionMs: s.inspectionMs, caseId: !!s.caseId, relay: !!s.relay, race: !!s.race,
+          })),
+        });
+        await new Promise(resolve => setTimeout(resolve, 0));
+      }
+      if (!settled) worker.postMessage({
+        ...calendar, done: true,
         sessions: sessions.map(s => s && ({ id: s.id, event: s.event, relay: !!s.relay })),
       });
-    } catch (err) {
-      finish(reject, err);
     }
+    sendSnapshot().catch(err => finish(reject, err));
   });
 }
 
