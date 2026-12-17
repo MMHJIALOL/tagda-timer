@@ -1,0 +1,47 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex,nofollow,noarchive">
+<title>Tagda Wrapped &bull; Preview room</title>
+<link rel="stylesheet" href="/css/fonts.css?v=203">
+<link rel="stylesheet" href="./preview.css">
+<!-- This local page never loads the timer, account or sync entry. -->
+</head>
+<body>
+<main id="preview" class="preview" hidden>
+  <header class="preview-mark"><span class="preview-logo" aria-hidden="true">T</span><strong>TAGDA TIMER</strong><span class="preview-flag">LOCAL PREVIEW</span></header>
+  <div class="preview-hero">
+    <section class="preview-intro">
+      <p class="preview-eyebrow"><span></span> THE YEAR IN SOLVES</p>
+      <h1>Tagda<br><em>Wrapped.</em></h1>
+      <p>From your first turn to your fastest finish, see what a year at the timer adds up to.</p>
+      <div class="preview-actions">
+        <button id="demo-button" type="button" disabled>Open sample recap <span aria-hidden="true">&#8599;</span></button>
+        <a href="#build">Build progress &#8595;</a>
+      </div>
+      <p class="preview-note" id="demo-note" aria-live="polite">Checking the sample recap&hellip;</p>
+    </section>
+    <aside class="preview-poster" aria-label="2026 demo recap">
+      <div class="preview-poster-top"><span>TAGDA / YEARBOOK</span><span>DEMO DATA</span></div>
+      <div class="preview-year" aria-hidden="true">20<br>26</div>
+      <div class="preview-poster-bottom"><span><strong id="sample-count">&mdash;</strong> demo attempts</span><span aria-hidden="true">&#10022;</span></div>
+    </aside>
+  </div>
+  <section id="build" class="preview-progress" aria-labelledby="build-title">
+    <span class="preview-eyebrow">THE BUILD</span>
+    <h2 id="build-title">What you can try</h2>
+    <dl class="preview-checks">
+      <div><dt>Yearly stats</dt><dd id="check-metrics">Checking&hellip;</dd><p>Attempts, timed practice, streaks, personal bests, and progress by event.</p></div>
+      <div><dt>Recap stories</dt><dd id="check-story">Checking&hellip;</dd><p>The actual recap UI with keyboard and touch navigation, using only generated solves.</p></div>
+      <div><dt>Share card</dt><dd id="check-card">Checking&hellip;</dd><p>A downloadable image preview. Opening the sample does not post anything.</p></div>
+      <div><dt>Release checks</dt><dd>Not released</dd><p>The signed-in and offline flows are checked separately from this sample.</p></div>
+    </dl>
+  </section>
+  <footer>2026 sample &bull; No account, solve history or settings accessed.</footer>
+</main>
+<p class="preview-denied" id="denied" hidden>This sample can only be opened on the preview computer.</p>
+<script type="module" src="./preview.js"></script>
+</body>
+</html>

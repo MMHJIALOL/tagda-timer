@@ -38,17 +38,17 @@
      import hint in Settings over a main.js that has never heard of CubeDesk.
      vercel.json also serves /css/ as `max-age=31536000, immutable`, so a
      stylesheet there will not even be asked about for a year without it. -->
-<link rel="modulepreload" href="js/main.js?v=202">
-<link rel="stylesheet" href="css/fonts.css?v=202">
-<link rel="stylesheet" href="css/tokens.css?v=202">
-<link rel="stylesheet" href="css/base.css?v=202">
-<link rel="stylesheet" href="css/components.css?v=202">
-<link rel="stylesheet" href="css/interactive-layout.css?v=202">
-<link rel="stylesheet" href="css/smart-cube.css?v=202">
-<link rel="stylesheet" href="css/announce.css?v=202">
+<link rel="modulepreload" href="js/main.js?v=203">
+<link rel="stylesheet" href="css/fonts.css?v=203">
+<link rel="stylesheet" href="css/tokens.css?v=203">
+<link rel="stylesheet" href="css/base.css?v=203">
+<link rel="stylesheet" href="css/components.css?v=203">
+<link rel="stylesheet" href="css/interactive-layout.css?v=203">
+<link rel="stylesheet" href="css/smart-cube.css?v=203">
+<link rel="stylesheet" href="css/announce.css?v=203">
 <!-- Phones only: the same query as js/phone.js. A desktop or tablet never
      applies a rule from it, and does not wait on it to paint. -->
-<link rel="stylesheet" href="css/phone.css?v=202" media="(max-width: 640px)">
+<link rel="stylesheet" href="css/phone.css?v=203" media="(max-width: 640px)">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/logo-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/logo-192.png">
@@ -933,7 +933,7 @@
 </script>
 <script type="module">
   // Import completion includes asynchronous dependencies such as the saved language.
-  if (location.protocol !== 'file:') import('./js/main.js?v=202').catch(window.__tdtBootModuleError);
+  if (location.protocol !== 'file:') import('./js/main.js?v=203').catch(window.__tdtBootModuleError);
 </script>
 <script nomodule>window.__tdtBootFail("This browser does not support JavaScript modules.");</script>
 </body>

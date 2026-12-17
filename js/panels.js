@@ -1990,6 +1990,13 @@ export function buildStats(app) {
       summary.classList.add('stats-average-group');
       summary.prepend(averageToggle);
       setAverageEditing(summary, editing);
+      body.append(el('button', {
+        id: 'btn-wrapped', type: 'button', class: 'btn primary', 'aria-haspopup': 'dialog',
+        style: { minHeight: '44px', flexShrink: 0 },
+        text: t('Tagda Wrapped \u00b7 Your 2026 in cubing'),
+        title: t('See your year across all sessions'),
+        onclick: e => app.openWrapped(e.currentTarget),
+      }));
       body.append(summary);
 
       body.append(searchCard(solves, cell, f));

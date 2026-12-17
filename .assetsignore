@@ -47,3 +47,10 @@ tools/verify-gan-carry4-main.mjs
 tools/verify-gan-carry4-disconnect.mjs
 tools/verify-gan-carry4-upgrade.mjs
 js/gan-carry4.check.mjs
+
+# Wrapped: local-only sample progress page and browser harness.
+tools/wrapped-preview/
+tools/wrapped-preview/**
+tools/verify-wrapped.cjs
+tools/verify-wrapped-share.cjs
+js/wrapped-metrics.check.mjs

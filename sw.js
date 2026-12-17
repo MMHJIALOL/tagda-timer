@@ -18,7 +18,7 @@
    index.html on every deploy so users get it on their next visit instead.
    =========================================================== */
 
-const CACHE = 'tagda-v18'; // Refresh the centered clock and live resize code.
+const CACHE = 'tagda-v19'; // Ship Wrapped and refresh the timer boot graph.
 
 /* ponytail: time-based pickup of JS-only deploys; a build-step version file
    would make it instant if 3 days ever feels too slow. */
@@ -34,6 +34,16 @@ const PRECACHE = ['/', '/index.html',
   '/js/smart-cube-analysis.js', '/js/smart-cube-algorithms.js', '/js/smart-cube-gyro.js', '/js/cube3.js',
   '/js/sync-auth.js', '/js/sync.js', '/js/sync-queue.js', '/js/inspection-setting.js',
   '/js/algs.js', '/js/algsets.js', '/vendor/gan/gan-3.0.2.js'];
+
+// Warm the recap only after this release's normal on-load cache report is
+// processed. It stays out of install, HTML preload and the timer boot graph.
+// These exact URLs cover the deferred modules and guest auth's local imports.
+const WRAPPED_MIN_VERSION = 203;
+const WRAPPED_MODULES = [
+  '/js/wrapped.js', '/js/wrapped-ui.js', '/js/wrapped-metrics.js', '/js/wrapped-share.js',
+  '/js/wrapped-worker.js',
+  '/js/sync-auth.js', '/js/raceapp.js', '/js/dayid.js',
+];
 
 /** Content-hashed or never-edited-in-place: safe to serve from cache forever. */
 function isImmutable(url) {
@@ -340,13 +350,27 @@ self.addEventListener('message', (e) => {
   if (e.data?.type === 'replay-media-support') { e.ports[0]?.postMessage(true); return; }
   if (e.data?.type !== 'cache' || !Array.isArray(e.data.urls)) return;
   e.waitUntil(caches.open(CACHE).then(async (cache) => {
+    let wrappedVersion = '';
     for (const href of e.data.urls) {
       let url;
       try { url = new URL(href, self.location.origin); } catch { continue; }
       if (!isCacheable(url, { method: 'GET' })) continue;
+      if (url.origin === self.location.origin && url.pathname === '/js/main.js' && !url.hash) {
+        // widget-style.js uses the same release number as main's HTML URL.
+        // Only carry a bounded integer over to the one fixed CSS path.
+        const version = /^\?v=([1-9]\d{0,5})$/.exec(url.search)?.[1];
+        if (version && Number(version) >= WRAPPED_MIN_VERSION) wrappedVersion = version;
+      }
       if (await cache.match(url.href)) continue;
       try { await store(cache, url.href, await fetch(url.href)); }
       catch { /* it was loadable a moment ago; the next load can try again */ }
+    }
+    if (wrappedVersion) {
+      for (const path of [...WRAPPED_MODULES, '/css/wrapped.css?v=' + wrappedVersion]) {
+        if (await cache.match(path)) continue;
+        try { await store(cache, path, await fetch(path, { priority: 'low' })); }
+        catch { /* no dependency on this warm pass; retry on the next boot */ }
+      }
     }
   }));
 });

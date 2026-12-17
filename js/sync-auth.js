@@ -64,6 +64,7 @@ let _sdk = null;       // { appMod, authMod, auth }
 let _redirectError = null;  // a failed getRedirectResult(), for the UI to report
 let _initPromise = null;
 const _listeners = new Set();
+let _identityUid = null;
 
 function providerFor(authMod, name) {
   const makers = {
@@ -108,6 +109,13 @@ async function ensureSdk() {
     await authMod.setPersistence(auth, authMod.browserLocalPersistence)
       .catch(err => console.warn('[sync] local persistence unavailable', err?.code || err));
     authMod.onAuthStateChanged(auth, (user) => {
+      const uid = user?.uid ?? null;
+      if (_identityUid !== uid) {
+        _identityUid = uid;
+        // Close transient views from the previous identity. No account data
+        // leaves this module, and this also covers Firebase cross-tab changes.
+        window.dispatchEvent(new Event('sync:identity-changed'));
+      }
       for (const fn of _listeners) fn(user);
     });
     // Picks up a signInWithRedirect() from the signIn() fallback below. This
