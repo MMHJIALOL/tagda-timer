@@ -56,6 +56,7 @@ const I = {
   xp1: '<svg viewBox="0 0 24 24"><path d="M9.5 3.5h5v5h5v5h-5v5h-5v-5h-5v-5h5z"/><rect x="15.5" y="15.5" width="5.5" height="5.5" rx="1.2"/></svg>',
   trophy: '<svg viewBox="0 0 24 24"><path d="M7 4h10v4a5 5 0 01-10 0z" fill="currentColor" stroke="none"/><path d="M7 5H4.5a2.5 2.5 0 002.5 4.5M17 5h2.5a2.5 2.5 0 01-2.5 4.5"/><path d="M12 13v4M9 21h6M10 17h4v2a2 2 0 01-2 2 2 2 0 01-2-2z"/></svg>',
   flag: '<svg viewBox="0 0 24 24"><path d="M5.2 21V3.4"/><path d="M5.2 4.1h13l-2.5 3.9 2.5 3.9h-13z"/></svg>',
+  wrapped: '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.25 6.75L21 12l-6.75 2.25L12 21l-2.25-6.75L3 12l6.75-2.25z"/></svg>',
   book: '<svg viewBox="0 0 24 24"><path d="M5 4.6A1.6 1.6 0 016.6 3H19v14.4H6.6A1.6 1.6 0 005 19z"/><path d="M5 19a1.6 1.6 0 001.6 1.6H19v-3.2"/><path d="M8.6 7.4h6.8M8.6 10.8h4.6"/></svg>',
   cloud: '<svg viewBox="0 0 24 24"><path d="M7 18.5a4.5 4.5 0 01-.6-8.96A6 6 0 0118 9.5a4.5 4.5 0 01-.5 9z"/></svg>',
   account: '<svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.4"/><path d="M4.8 20a7.2 7.2 0 0114.4 0"/></svg>',
@@ -812,7 +813,17 @@ function buildMore() {
   const s = ui.screens.more;
   ui.syncCard = el('div', { class: 'ph-sync' });
   ui.moreGroups = el('div', { class: 'ph-more' });
-  s.append(screenHead(t('More')), ui.syncCard, ui.moreGroups);
+  const wrapped = el('button', {
+    id: 'btn-wrapped-more', class: 'ph-row', type: 'button',
+    'data-wrapped-launch': true, 'aria-haspopup': 'dialog',
+    onclick: e => A.openWrapped(e.currentTarget),
+  },
+  el('span', { class: 'ph-row-ico', html: I.wrapped, 'aria-hidden': 'true' }),
+  el('span', { class: 'ph-row-txt' },
+    el('span', { class: 'ph-row-t', 'data-wrapped-label': true, text: t('Tagda Wrapped') }),
+    el('span', { class: 'ph-row-s', text: t('Your 2026 in cubing') })),
+  el('span', { class: 'sheet-row-chev', html: I.chevR, 'aria-hidden': 'true' }));
+  s.append(screenHead(t('More')), el('div', { class: 'ph-group' }, wrapped), ui.syncCard, ui.moreGroups);
   // The account box in the (hidden) top bar is sync-ui.js's, and it is
   // redrawn on every sign-in, sign-out and rename; the card follows it.
   const acct = $('#btn-account');

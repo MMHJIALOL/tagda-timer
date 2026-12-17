@@ -1991,7 +1991,7 @@ export function buildStats(app) {
       summary.prepend(averageToggle);
       setAverageEditing(summary, editing);
       body.append(el('button', {
-        id: 'btn-wrapped', type: 'button', class: 'btn primary', 'aria-haspopup': 'dialog',
+        id: 'btn-wrapped', type: 'button', class: 'btn primary', 'aria-haspopup': 'dialog', 'data-wrapped-launch': true,
         style: { minHeight: '44px', flexShrink: 0 },
         text: t('Tagda Wrapped \u00b7 Your 2026 in cubing'),
         title: t('See your year across all sessions'),

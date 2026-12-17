@@ -155,9 +155,14 @@ let wrappedPending = false, wrappedOpen = false;
 app.openWrapped = async (button) => {
   const lifetime = new AbortController();
   const { signal } = lifetime;
+  const launcherVisible = () => !button || (button.isConnected && button.getClientRects().length > 0);
   const canShow = () => !signal.aborted && timerIdle() && !fmcAttempting() && !app.layoutEditor?.editing
-    && (!button || button.isConnected);
-  if (wrappedPending || wrappedOpen || !canShow()) return;
+    && launcherVisible();
+  if (wrappedPending || wrappedOpen) return;
+  if (!canShow()) {
+    if (button && launcherVisible() && !app.layoutEditor?.editing) toast(t('Finish your attempt before opening Wrapped'));
+    return;
+  }
   wrappedPending = true;
   let cancelled = false;
   const cancelPending = () => {
@@ -169,18 +174,21 @@ app.openWrapped = async (button) => {
     if (!wrappedOpen && e.key === 'Escape') cancelPending();
   }, { capture: true, signal });
   const host = button?.parentElement;
+  const screen = button?.closest('.ph-screen, #drawer');
   const observer = host && new MutationObserver(() => {
-    if (!wrappedOpen && !button.isConnected) cancelPending();
+    if (!wrappedOpen && !launcherVisible()) cancelPending();
   });
   observer?.observe(host, { childList: true });
+  if (screen) observer?.observe(screen, { attributes: true, attributeFilter: ['hidden'] });
   let dismissLoading;
   const loadingNotice = !button && setTimeout(() => {
     if (!signal.aborted) dismissLoading = toast(t('Opening Tagda Wrapped...'), { hold: true });
   }, 250);
-  const label = button?.textContent;
-  if (button) {
+  const labelNode = button?.querySelector('[data-wrapped-label]') || button;
+  const label = labelNode?.textContent;
+  if (labelNode) {
     button.setAttribute('aria-busy', 'true');
-    button.textContent = t('Opening Tagda Wrapped...');
+    labelNode.textContent = t('Opening...');
   }
   try {
     const [recap] = await Promise.all([import('./wrapped.js'), loadWidgetStyle('wrapped')]);
@@ -192,7 +200,7 @@ app.openWrapped = async (button) => {
       onClose: () => {
         wrappedOpen = false;
         lifetime.abort();
-        if (button?.isConnected) button.focus({ preventScroll: true });
+        if (button && launcherVisible()) button.focus({ preventScroll: true });
       },
     });
   } catch (err) {
@@ -203,9 +211,9 @@ app.openWrapped = async (button) => {
     observer?.disconnect();
     if (!wrappedOpen) lifetime.abort();
     wrappedPending = false;
-    if (button) {
+    if (labelNode) {
       button.removeAttribute('aria-busy');
-      button.textContent = label;
+      labelNode.textContent = label;
     }
   }
 };
@@ -6519,7 +6527,7 @@ function wireInput() {
      timer below never see the press. The arrows and N still work from the
      shortcut handler. */
   document.addEventListener('keydown', (e) => {
-    if (!app.settings.scramblesOnly || e.code !== 'Space' || isTyping() || modalOpen()) return;
+    if (!app.settings.scramblesOnly || e.code !== 'Space' || isTyping() || modalOpen() || e.target.closest?.('[data-wrapped-launch]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -6537,7 +6545,7 @@ function wireInput() {
      controls in the Settings links keep their native keyboard behaviour. */
   let vSpace = false;
   document.addEventListener('keydown', (e) => {
-    if (!vcube || !virtualLive() || !app.session.virtual || loadingSession || isTyping() || modalOpen() || e.target.closest('#vcube-tools')) return;
+    if (!vcube || !virtualLive() || !app.session.virtual || loadingSession || isTyping() || modalOpen() || e.target.closest('#vcube-tools, [data-wrapped-launch]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!e.shiftKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) {
       e.preventDefault(); e.stopImmediatePropagation();
@@ -6580,7 +6588,7 @@ function wireInput() {
      (see wireStackmat), and Escape cancels as usual. */
   let smSpace = false;
   document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || inputMode() !== 'stackmat' || isTyping() || modalOpen()) return;
+    if (e.code !== 'Space' || inputMode() !== 'stackmat' || isTyping() || modalOpen() || e.target.closest?.('[data-wrapped-launch]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -6624,7 +6632,7 @@ function wireInput() {
     if (!timerInputLive() || e.repeat || stopKeys.has(e.code || e.key)) return;
     if (isTyping() || e.metaKey || e.ctrlKey || e.altKey) return;
     // Metronome and Wrapped controls keep their native Space activation.
-    if (wrappedOpen || e.target?.closest?.('#metro, #btn-wrapped')) return;
+    if (wrappedOpen || e.target?.closest?.('#metro, [data-wrapped-launch]')) return;
     if (e.code !== 'Space') return;
     e.preventDefault();
     if (modalOpen()) return;
@@ -6869,6 +6877,7 @@ function wireChrome() {
   // waiting for the window to be closed.
   window.addEventListener('sotd-done', syncSotdChip);
   $('#btn-about').addEventListener('click', () => openPanel('About', 'buildAbout', undefined, app));
+  $('#btn-wrapped-times')?.addEventListener('click', e => app.openWrapped(e.currentTarget));
   $('#btn-open-history').addEventListener('click', () => openPanel(t('All solves'), 'buildHistory', { wide: true }, app));
 
   /* Compact topbar menu. The panel is the icon row itself (see the CSS at the

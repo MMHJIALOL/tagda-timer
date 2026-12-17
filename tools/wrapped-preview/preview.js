@@ -50,7 +50,7 @@ if (!allowed) {
     } else label('check-metrics','In progress');
     if (values[1].status === 'fulfilled' && typeof values[1].value.openWrapped === 'function') {
       openWrapped = values[1].value.openWrapped;
-      label('check-story','Ready to open');
+      label('check-story','Functional sample');
     } else label('check-story','In progress');
     if (values[2].status === 'fulfilled' && typeof values[2].value.createWrappedCard === 'function') {
       share = values[2].value;
@@ -72,7 +72,7 @@ if (!allowed) {
         onClose:() => { btn.disabled = false; btn.focus(); }
       });
     } catch {
-      note.textContent = 'The recap could not open. Refresh to try the latest local build.';
+      note.textContent = 'The functional sample could not open. The design comparison is still available.';
       btn.disabled = false;
     }
   });

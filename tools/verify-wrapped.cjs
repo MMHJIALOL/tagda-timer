@@ -183,7 +183,7 @@ async function run(browser, { label, width, height, count, signed = false, offli
     await verifySlide(page, slides[0], reduced, count);
     const intro = await page.locator(dialog).innerText();
     assert.match(intro, signed ? /(?:synced|available) history/i : /This browser/i);
-    if (count) assert.match(intro, new RegExp(count + ' solve', 'i'));
+    if (count) assert.match(intro, new RegExp(count + '\\s+solve', 'i'));
     if (keyboard) {
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('d');
@@ -343,7 +343,7 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
     const expectCover = async () => {
       const cover = page.locator(slide('cover'));
       await cover.waitFor();
-      assert.match(await cover.innerText(), new RegExp((count - 1).toLocaleString('en-US') + ' solves'));
+      assert.match(await cover.innerText(), new RegExp((count - 1).toLocaleString('en-US') + '\\s+solves', 'i'));
     };
 
     await openPalette(page);

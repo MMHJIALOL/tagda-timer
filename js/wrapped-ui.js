@@ -15,7 +15,7 @@ const div = (name, ...kids) => el('div', { class: 'tdw-' + name }, ...kids);
 const text = (...kids) => el('p', { class: 'tdw-copy' }, ...kids);
 const kicker = s => el('p', { class: 'tdw-kicker' }, s);
 const title = (...kids) => el('h2', { class: 'tdw-title' }, ...kids);
-const accent = s => el('span', { class: 'tdw-accent' }, s);
+const spreadTitle = (line, ink) => title(line + ' ', el('br'), el('em', {}, ink));
 const large = s => el('strong', { class: 'tdw-figure', 'data-long': s.length > 7 }, s);
 const button = (cls, name, fn, ...kids) => el('button', {
   class: 'tdw-btn tdw-' + cls, type: 'button', 'aria-label': name, onclick: fn
@@ -36,40 +36,45 @@ function duration(ms) {
   return number(Math.floor(minutes / 60)) + 'h ' + minutes % 60 + 'm';
 }
 
-// Illustration strings are static geometry only. All data from the user's
-// history goes through el() as plain text.
+// Art is a fixed illustrative net, never generated from a user's scramble.
 function cube() {
-  const face = (transform, color, stickers) => {
-    const tiles = Array.from({ length: 9 }, (_, i) =>
-      `<rect x="${i % 3 * 50 + 2}" y="${Math.floor(i / 3) * 50 + 2}" width="46" height="46" rx="8" fill="${stickers[i] || color}"/>`).join('');
-    return `<g transform="${transform}"><rect width="150" height="150" fill="#100f20" rx="9"/>${tiles}</g>`;
-  };
-  const orbits = [-23, -30].map((a, i) =>
-    `<ellipse cx="220" cy="220" rx="226" ry="${i ? 78 : 86}" fill="none" stroke="#c9bcff" opacity="${i ? .22 : .54}" transform="rotate(${a} 220 220)"/>`).join('');
-  const stars = [[72,101,1], [360,76,.5], [385,306,.85], [101,344,.36], [322,398,.25]].map(([x,y,s]) =>
-    `<path transform="translate(${x},${y}) scale(${s})" fill="#f8f7ff" d="M0-22Q1-1 21 0Q1 1 0 22Q-1 1-21 0Q-1-1 0-22Z"/>`).join('');
-  return el('div', { class: 'tdw-art', 'aria-hidden': true, html:
-    `<svg viewBox="0 0 440 440">
-      ${orbits}
-      <g class="tdw-cube" transform="rotate(-11 220 220)">
-        <path fill="#100f20" d="M220 65 355 140V290L220 365 85 290V140Z"/>
-        ${face('matrix(.9 .5 0 1 85 140)', '#825cff', {1:'#926fff',2:'#35e6c5',5:'#bbabff',6:'#ffd166',8:'#9c83ff'})}
-        ${face('matrix(.9 -.5 0 1 220 215)', '#35e6c5', {0:'#b9a5ff',1:'#80ffe0',4:'#80ffe0',7:'#885dfd',8:'#1fcbaa'})}
-        ${face('matrix(.9 .5 -.9 .5 220 65)', '#c9bdff', {1:'#fff',3:'#825cff',4:'#f8f7ff',5:'#ffd166',8:'#35e6c5'})}
-      </g>
-      <path transform="rotate(-23 220 220)" d="M-6 220a226 86 0 0 0 452 0" stroke="#f8f7ff" stroke-width="2" fill="none"/>
-      <circle cx="43" cy="335" r="7" fill="#ffd166"/>${stars}
-    </svg>` });
+  const faces = [['U',1,0], ['L',0,1], ['F',1,1], ['R',2,1], ['B',3,1], ['D',1,2]];
+  const colors = ['#faf2df','#eb8549','#243d32','#bd3e2a','#23446a','#f2c563'];
+  // Legal 3x3 example; opposite centers stay U/D, L/R and F/B.
+  const stickers = [[2,1,1,0,0,0,2,4,0], [1,2,5,2,1,5,5,3,4], [3,1,2,1,2,3,0,0,2],
+    [3,4,4,5,3,3,5,2,0], [5,2,0,4,4,5,4,5,4], [1,1,1,0,5,3,3,4,3]];
+  const net = faces.map(([face,c,r],i) => {
+    const x = 48 + c * 111, y = 45 + r * 109;
+    const cells = stickers[i].map((col,j) =>
+      '<rect x="' + (5 + j % 3 * 31) + '" y="' + (5 + Math.floor(j / 3) * 31) +
+      '" width="28" height="28" fill="' + colors[col] + '"/>').join('');
+    return '<g transform="translate(' + x + ' ' + y + ')"><rect width="100" height="100" fill="#161510"/>' +
+      cells + '<circle cx="50" cy="50" r="9" fill="#faf2df" stroke="#161510"/>' +
+      '<text x="50" y="55" fill="#161510" text-anchor="middle" font-size="13">' + face + '</text></g>';
+  }).join('');
+  const schematic = '<svg viewBox="0 0 529 395" aria-hidden="true">' +
+    '<path d="M13 378H518M13 20H518M30 20V378M502 20V378" stroke="#422519" opacity=".6" stroke-dasharray="3 5"/>' +
+    net + '<g fill="none" stroke="#24150e"><path d="M214 91h127l24 26h125"/>' +
+    '<path d="M159 305h-27l-31 30H48"/><path d="m24 31h12m-6-6v12m466 330h12m-6-6v12"/></g>' +
+    '<g fill="#24150e" font-size="14"><text x="375" y="107">U / UP</text><text x="48" y="355">D / DOWN</text></g></svg>';
+  return div('art', panelHead('Fig. 01', '3×3 cube net'),
+    el('div', { class:'tdw-net', 'aria-hidden':true, html:schematic }),
+    panelFoot('Example scramble', 'Flat projection'));
+}
+
+function panelHead(left, right) {
+  return div('panel-head', el('span', {}, left), el('span', {}, right));
+}
+
+function panelFoot(left, right) {
+  return div('panel-foot', el('span', {}, left), el('span', {}, right));
 }
 
 function dial(m) {
-  const ticks = Array.from({ length: 60 }, (_, i) =>
-    `<path transform="rotate(${i * 6} 200 200)" stroke="${i % 5 ? '#7c68bf' : 'currentColor'}" stroke-width="${i % 5 ? 2 : 5}" d="M200 24V${i % 5 ? 38 : 55}"/>`).join('');
-  return div('dial', el('div', { 'aria-hidden': true, html:
-    `<svg viewBox="0 0 400 400">${ticks}
-      <circle cx="200" cy="200" r="133" stroke="#9183ce" opacity=".3" stroke-dasharray="3 6"/>
-      <circle cx="200" cy="24" r="8" fill="#35e6c5"/>
-    </svg>` }), div('clock', large(duration(m.activeMs)), kicker('Solving time')));
+  return div('dial', panelHead('Timing sheet', 'Measured'),
+    div('clock', kicker('Recorded solving time'), large(duration(m.activeMs)),
+      el('div', { class:'tdw-ruler', 'aria-hidden':true })),
+    panelFoot('TAGDA / ' + m.year, 'Timer history'));
 }
 
 function months(m) {
@@ -79,13 +84,14 @@ function months(m) {
   const summary = i => names[i] + ' · ' + count(values[i], 'attempt');
   const peak = values.indexOf(maximum);
   const detail = kicker('Peak: ' + summary(peak));
-  const chart = div('months', detail, div('columns', values.map((n,i) =>
+  const chart = div('months', panelHead('Monthly log', 'Jan–Dec'), div('columns', values.map((n,i) =>
     el('div', { class:'tdw-month', 'data-peak': n === maximum,
       onpointerenter: () => { detail.textContent = summary(i); } },
       el('span', { class:'tdw-bar', style:{ height: n ? Math.max(3, n / maximum * 100) + '%' : '0' }}),
-      el('span', { class:'tdw-letter', 'aria-hidden':true }, names[i][0]),
+      el('span', { class:'tdw-letter', 'aria-hidden':true }, names[i]),
       el('span', { class:'tdw-sr' }, names[i] + ': ' + count(n,'attempt'))
     ))));
+  chart.append(div('panel-foot', detail));
   chart.addEventListener('pointerleave', e => {
     if (e.pointerType === 'mouse') detail.textContent = 'Peak: ' + summary(peak);
   });
@@ -96,32 +102,37 @@ function records(m) {
   const select = el('select', { class:'tdw-event', 'aria-label':'Choose event' },
     m.events.map(e => el('option', { value:e.event }, label(e.event))));
   select.value = m.favoriteEvent;
+  const sheet = div('record-sheet');
   const stats = div('results');
+  sheet.append(panelHead('Best results', String(m.year)), stats);
   stats.setAttribute('aria-live', 'polite');
   function showEvent() {
     const e = m.events[select.selectedIndex] || m.events[0];
     const single = e.bestSingle;
     const score = result => fmtResult(result.value, result.unit === 'moves') +
-      (result.unit === 'moves' ? ' moves' : '');
+      (result.unit === 'moves' ? ' moves' : result.value < 60000 ? 's' : '');
     const average = (n, result) => div('average', kicker('Best Ao' + n),
       el('b', {}, result ? score(result) : '–'));
-    const sub = e.event === m.favoriteEvent ? 'Most played' : label(e.event);
-    stats.replaceChildren(kicker(sub + ' · ' + count(e.attemptCount,'attempt')),
-      ...(single ? [large(score(single)), text('Best single of ' + m.year),
+    const sub = e.event === m.favoriteEvent ? ' · Most attempts' : '';
+    const recordDate = single && Number.isFinite(single.createdAt) && new Date(single.createdAt).toLocaleDateString('en-GB', {
+      month:'short', day:'numeric', timeZone:m.timeZone
+    });
+    stats.replaceChildren(kicker(label(e.event) + ' / ' + count(e.attemptCount,'attempt') + sub),
+      ...(single ? [large(score(single)), text(m.year + ' best single' + (recordDate ? ' · ' + recordDate : '')),
         ...(e.bestAo5 || e.bestAo12 ? [div('averages', average(5,e.bestAo5), average(12,e.bestAo12))] : [])]
         : [text('No comparable single for this event yet.')]));
   }
   select.addEventListener('change', showEvent);
   showEvent();
-  return [div('story', kicker('Event highlights'), title('Your best', el('br'), accent('by event.')),
-    m.events.length > 1 ? select : kicker(label(m.events[0].event))), stats];
+  return [div('story', kicker('Event highlights'), spreadTitle('The times', 'worth keeping.'),
+    m.events.length > 1 ? select : kicker(label(m.events[0].event))), sheet];
 }
 
 function comparison(p) {
   const speed = Math.abs(p.percentFaster);
   const delta = speed && speed < .1 ? '<0.1' : Number(speed.toFixed(1)).toString();
   const headline = p.direction === 'same' ? 'Neck and neck.' :
-    delta + '% ' + (p.direction === 'faster' ? 'faster.' : 'slower.');
+    delta + '% ' + (p.direction === 'faster' ? 'less time.' : 'more time.');
   // Use one scale and one unit even when only one median exceeds a minute.
   const longest = Math.max(p.earlyMedianMs, p.lateMedianMs);
   const sample = (name, ms) => {
@@ -131,35 +142,39 @@ function comparison(p) {
       div('scale', el('span', { style:{width:ms / longest * 100 + '%'} })));
   };
   return [div('story', kicker(label(p.event) + ' · ' + (MODES[p.mode]?.name || 'Timed solves')),
-    title('You vs. you.'), div('change', headline),
+    spreadTitle('You vs.', 'you.'), div('change', headline),
     text('Your median solve time in seconds. Shorter bars mean quicker solves.')),
-    div('versus', sample('First', p.earlyMedianMs), sample('Latest', p.lateMedianMs))];
+    div('versus', panelHead('Median times', label(p.event)), div('split-body',
+      sample('First', p.earlyMedianMs), sample('Latest', p.lateMedianMs)))];
 }
 
 function chapters(m, scope, card) {
-  const source = scope === 'demo' ? 'Sample data' : scope === 'guest' ? 'This browser' : 'Browser + synced history';
+  const source = scope === 'demo' ? 'Sample data' : scope === 'guest' ? 'This browser' : 'Available history';
   if (!m.attemptCount) {
     const hint = scope === 'guest' ? 'When signed out, only solves saved in this browser are available.' :
       'Solves on other devices appear here after syncing.';
     return [{ id:'empty', show:() => [div('story', kicker(source),
-      title('Your first turn ', accent('awaits.')), text('No ' + m.year + ' attempts found here. ' + hint)), cube()] }];
+      spreadTitle('Your first', 'turn awaits.'), text('No ' + m.year + ' attempts found here. ' + hint)), cube()] }];
   }
-  const results = m.finishedCount ? count(m.finishedCount, 'solve') : count(m.attemptCount, 'attempt');
+  const tally = (n, singular, plural = singular + 's') =>
+    div('tally-cell', el('strong', {}, number(n)), ' ', el('span', {}, n === 1 ? singular : plural));
   return [
     { id:'cover', show:() => [div('story', kicker(source + (m.isPartialYear ? ' · Year to date' : '')),
-      title('Your ', accent(String(m.year)), el('br'), 'in cubing.'),
-      text(results + ' across ' + count(m.events.length, 'event') + '.'),
-      kicker(day(m.firstDay) + (m.lastDay !== m.firstDay ? ' → ' + day(m.lastDay) : ''))), cube()] },
-    m.activeMs > 0 && { id:'time', show:() => [div('story', kicker('Recorded solving time'),
-      title('On the ', accent('timer.')), text(count(m.attemptCount, 'attempt') + ' · ' + number(m.finishedCount) +
+      spreadTitle('A year', 'in solves.'),
+      div('tally',
+        tally(m.finishedCount || m.attemptCount, m.finishedCount ? 'Solve' : 'Attempt'),
+        tally(m.activeDays, 'Active day'),
+        tally(m.events.length, 'Event')),
+      el('p', { class:'tdw-date' }, day(m.firstDay) + (m.lastDay !== m.firstDay ? ' – ' + day(m.lastDay) : '') + ' ' + m.year)), cube()] },
+    m.activeMs > 0 && { id:'time', show:() => [div('story', kicker('Total timer time'),
+      spreadTitle('Time', 'on the clock.'), text(count(m.attemptCount, 'attempt') + ' · ' + number(m.finishedCount) +
         ' finished' + (m.dnfCount ? ' · ' + number(m.dnfCount) + ' DNF' : '') +
         (m.unscoredCount ? ' · ' + number(m.unscoredCount) + ' unscored' : '')),
-      text('Recorded times only, without penalties or breaks.'),
+      text('Timed attempts include DNFs, but not inspection, penalties or breaks.'),
       m.inspectionMs > 0 && text('Plus ' + duration(m.inspectionMs) + ' in inspection.')), dial(m)] },
     { id:'rhythm', show:() => [div('story', kicker('Your rhythm'),
-      title(accent(number(m.activeDays)), ' active ', m.activeDays === 1 ? 'day.' : 'days.'),
-      text('Longest streak: ' + count(m.longestStreak, 'day') + '.'),
-      text('Busiest day: ' + count(m.busiestDay.count, 'attempt') + ' on ' + day(m.busiestDay.day) + '.')), months(m)] },
+      spreadTitle(number(m.activeDays) + (m.activeDays === 1 ? ' day' : ' days'), 'at the timer.'),
+      text('Longest streak: ' + count(m.longestStreak, 'day') + '. Busiest day: ' + count(m.busiestDay.count, 'attempt') + ' on ' + day(m.busiestDay.day) + '.')), months(m)] },
     { id:'records', show:() => records(m) },
     m.improvement && { id:'progress', show:() => comparison(m.improvement) },
     { id:'card', show:card }
@@ -178,10 +193,12 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
   });
   const exit = button('close', 'Close recap', close, icon('close'));
   const badge = div('badge');
-  const brand = div('brand', el('img', { src:new URL('../assets/logo-96.png', import.meta.url), width:32, height:32, alt:'' }),
-    el('span', {}, 'Tagda Timer'), badge);
+  const brand = div('brand', el('span', { 'aria-hidden':true, html:
+    '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m12 2 8.7 5v10l-8.7 5-8.7-5V7zM3.3 7 12 12l8.7-5M12 12v10"/></svg>' }),
+    el('span', {}, 'Tagda Timer'));
   const status = el('span', { class:'tdw-sr', role:'status', 'aria-atomic':true });
-  dialog.append(div('head', brand, exit), track, body, div('nav', position, previous, next), status);
+  dialog.append(div('head', brand, div('head-end', badge, exit)), body,
+    div('nav', div('chapter-meter', position, track), previous, next), status);
   const slidesFor = () => chapters(metrics, scope, card);
   let slides = slidesFor(), index = -1, closed = false, releaseCard = null;
 
@@ -230,7 +247,7 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
       }
     }
     prepare();
-    return [div('story', kicker('Tagda Wrapped · ' + snapshot.year), title('Your ', accent('card.')),
+    return [div('story', kicker('Your timing slip'), spreadTitle('A year', 'to keep.'),
       text('Private until you share it. No name or account details.'),
       div('actions', share, save, retry), info), div('preview', poster)];
   }
@@ -251,7 +268,7 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
     body.scrollTop = 0;
     index = i;
     track.replaceChildren(...slides.map((_, j) => el('span', { class:j <= i ? 'tdw-filled' : '' })));
-    badge.textContent = scope === 'demo' ? 'Demo' : 'Wrapped';
+    badge.textContent = 'Wrapped ' + metrics.year + (scope === 'demo' ? ' / Demo' : '');
     position.textContent = [i+1,slides.length].map(n => String(n).padStart(2,'0')).join(' / ');
     position.hidden = track.hidden = slides.length === 1;
     previous.hidden = !i;
@@ -275,6 +292,12 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
   dialog.addEventListener('keydown', e => {
     e.stopPropagation();
     if (e.isComposing || e.altKey || e.ctrlKey || e.metaKey || e.target.closest('select')) return;
+    // WebKit doesn't consistently dispatch dialog cancel for Escape.
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      close();
+      return;
+    }
     const keys = { ArrowLeft:index - 1, ArrowRight:index + 1, Home:0, End:slides.length - 1 };
     if (Object.hasOwn(keys,e.key)) {
       e.preventDefault();

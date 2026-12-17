@@ -35,3 +35,27 @@ body:has(.preview:not([hidden])),body:has(.preview-denied:not([hidden])){margin:
 .preview-denied{padding:30px}
 @media(max-width:760px){.preview-hero{grid-template-columns:1fr}.preview-poster{min-height:280px;max-width:460px}.preview-year{font-size:8rem}.preview-checks{grid-template-columns:repeat(2,1fr)}}
 @media(max-width:390px){.preview-checks{grid-template-columns:1fr}.preview h1{font-size:3.65rem}.preview-mark{gap:8px}}
+
+
+/* V02 room. Neutral editorial shell leaves the two unselected covers distinct. */
+.preview,.preview-denied{font-family:"Space Grotesk",Arial,sans-serif;color:#1d211c}
+body:has(.preview:not([hidden])),body:has(.preview-denied:not([hidden])){background:#ede9df}
+.preview-mark{padding-bottom:14px;border-bottom:1px solid #8b8579;font-family:"JetBrains Mono",Consolas,monospace}
+.preview-logo{background:#27291e;color:#fbf4df;border-radius:0}
+.preview-flag{border-radius:0;border-color:#8b8579;color:#554f43}
+.preview-eyebrow{color:#a33e27;font-family:"JetBrains Mono",Consolas,monospace}
+.preview-eyebrow span{background:#b33d29;border-radius:0}
+.preview h1 em{color:#a53a25;font-family:Georgia,serif;font-style:italic;font-weight:400;letter-spacing:-.095em}
+.preview-intro>p:not(.preview-eyebrow){color:#595343}
+.preview .preview-review{background:#a73924;color:#fff9e9;text-decoration:none}
+.preview .preview-progress-link{padding-inline:2px;color:#504a3c}
+.preview-actions button{background:transparent;border:1px solid #77705f;color:#262419}
+.preview-actions button:disabled{background:#d9d3c5;color:#5c564b}
+.preview-actions button:focus-visible,.preview-actions a:focus-visible{outline-color:#124c82}
+.preview-poster{color:#161b14;background:#e4ddc6;border:1px solid #504839;border-radius:0;box-shadow:10px 12px 0 #c3b998}
+.preview-poster::before{background:repeating-linear-gradient(0deg,#766d59 0 1px,transparent 1px 24px),repeating-linear-gradient(90deg,#766d59 0 1px,transparent 1px 24px);opacity:.35;border-radius:0}
+.preview-year{border-color:#787259;text-shadow:2px 2px #fff4dc6a}
+.preview-progress{border-top-color:#7d7460}
+.preview-checks>div{border-color:#968d77;background:#f3eee0;border-radius:0}
+.preview-checks dd{color:#9d3020}
+.preview-checks p,.preview footer{color:#575046}

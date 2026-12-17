@@ -16,3 +16,4 @@ tools/wrapped-preview/**
 tools/verify-wrapped.cjs
 tools/verify-wrapped-share.cjs
 js/wrapped-metrics.check.mjs
+tools/verify-wrapped-visual.cjs

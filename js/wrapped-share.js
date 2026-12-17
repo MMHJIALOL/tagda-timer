@@ -4,7 +4,6 @@ import { EVENTS } from './events.js';
 import { download, fmt } from './util.js';
 
 const W = 1080, H = 1920;
-const INK = '#100f20', WHITE = '#f8f7ff', LILAC = '#b9a5ff', MINT = '#35e6c5', GOLD = '#ffd166';
 const DISPLAY = '"Space Grotesk", system-ui, sans-serif';
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 
@@ -60,113 +59,106 @@ export function describeWrappedCard(m, { demo = false } = {}) {
     count.toLocaleString('en-US') + ' ' + label + ' in ' + m.year + '. ' + description + '.';
 }
 
-function star(ctx, x, y, radius, color) {
-  ctx.save();
-  ctx.translate(x, y);
-  ctx.fillStyle = color;
-  ctx.beginPath();
-  ctx.moveTo(0, -radius);
-  for (let i = 0; i < 4; i++) {
-    ctx.quadraticCurveTo(0, 0, radius, 0);
-    ctx.rotate(Math.PI / 2);
-  }
-  ctx.fill();
-  ctx.restore();
-}
-
-// Three affine projections of the same sticker grid meet at the front corner.
-function face(ctx, transform, start, end) {
-  ctx.save();
-  ctx.transform(...transform);
-  const fill = ctx.createLinearGradient(0, 0, 300, 300);
-  fill.addColorStop(0, start);
-  fill.addColorStop(1, end);
-  ctx.fillStyle = fill;
-  for (let i = 0; i < 9; i++) {
-    const x = (i % 3) * 100 + 6, y = Math.floor(i / 3) * 100 + 6;
-    ctx.beginPath();
-    if (ctx.roundRect) ctx.roundRect(x, y, 88, 88, 16);
-    else ctx.rect(x, y, 88, 88);
-    ctx.fill();
-    ctx.lineWidth = 2;
-    ctx.strokeStyle = '#ffffff66';
-    ctx.stroke();
-  }
-  ctx.restore();
-}
-
-function artwork(ctx) {
-  ctx.fillStyle = INK;
-  ctx.fillRect(0, 0, W, H);
-  const glow = ctx.createRadialGradient(515, 503, 100, 515, 503, 705);
-  glow.addColorStop(0, '#7349ef');
-  glow.addColorStop(0.55, '#36246b');
-  glow.addColorStop(1, INK);
-  ctx.fillStyle = glow;
-  ctx.fillRect(0, 0, W, H);
-
-  // Draw the far side of the orbit first so it wraps around the cube.
-  function orbit(start, end) {
-    ctx.beginPath();
-    ctx.ellipse(540, 507, 475, 138, -0.3, start, end);
-    ctx.lineWidth = 4;
-    ctx.strokeStyle = '#d8ceffad';
-    ctx.stroke();
-  }
-  orbit(Math.PI, Math.PI * 2);
-  ctx.save();
-  ctx.translate(540, 507);
-  ctx.rotate(-0.12);
-  ctx.beginPath();
-  for (let i = 0; i < 6; i++) {
-    const angle = i * Math.PI / 3;
-    ctx.lineTo(300 * Math.sin(angle), -300 * Math.cos(angle));
-  }
-  ctx.closePath();
-  ctx.strokeStyle = ctx.fillStyle = INK;
-  ctx.lineJoin = 'round';
-  ctx.lineWidth = 9;
-  ctx.stroke();
-  ctx.fill();
-  face(ctx, [0.866, 0.5, -0.866, 0.5, 0, -300], WHITE, '#c3b0ff');
-  face(ctx, [0.866, 0.5, 0, 1, -259.8, -150], '#9a80ff', '#562bf0');
-  face(ctx, [0.866, -0.5, 0, 1, 0, 0], '#19a4ab', '#6dffe0');
-  ctx.restore();
-  orbit(0, Math.PI);
-
-  star(ctx, 187, 340, 49, GOLD);
-  star(ctx, 267, 260, 14, WHITE);
-  star(ctx, 875, 700, 34, WHITE);
-  star(ctx, 926, 639, 14, MINT);
-  star(ctx, 850, 259, 22, LILAC);
-  star(ctx, 165, 730, 19, LILAC);
-}
-
+// The printed year record uses the visual language of a timing slip: a
+// calibrated rule, perforated edge, readout, and a line per result. Nothing
+// in the ornament is presented as a chart or a record.
 function paint(ctx, m, demo) {
-  artwork(ctx);
-  function text(value, x, y, size, width, color, align = 'center', mono = false) {
-    ctx.font = '700 ' + size + 'px ' + (mono ? MONO : DISPLAY);
+  const PAPER = '#f4ebde';
+  const INK = '#12100f';
+  const MUTED = '#58554d';
+  const RED = '#ae311a';
+  const RULE = '#b9aa94';
+  const EDGE = '#d6cbb9';
+  const { count, label, stats } = cardFields(m);
+  const L = 114, R = 966, WIDTH = R - L;
+
+  ctx.fillStyle = '#24201d';
+  ctx.fillRect(0, 0, W, H);
+  // Paper grain is confined to the ticket and deterministic (no assets).
+  const top = 79, bottom = 1841;
+  ctx.fillStyle = PAPER;
+  ctx.fillRect(53, top, 974, bottom - top);
+  ctx.beginPath();
+  for (let x = 53; x < 1027; x += 22) {
+    const to = Math.min(1027, x + 22), mid = (x + to) / 2;
+    ctx.moveTo(x, top); ctx.lineTo(mid, top - 8); ctx.lineTo(to, top);
+    ctx.moveTo(x, bottom); ctx.lineTo(mid, bottom + 8); ctx.lineTo(to, bottom);
+  }
+  ctx.fill();
+  // A sparse dot texture keeps the warm paper from reading as simple white.
+  let seed = 7433;
+  const rand = () => (seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296;
+  ctx.fillStyle = '#67553d11';
+  for (let i = 0; i < 6200; i++) ctx.fillRect(54 + rand() * 970, 80 + rand() * 1760, 1, 1);
+
+  function text(value, x, y, size, maxWidth, color, { mono = false, align = 'left', weight = 700 } = {}) {
+    ctx.font = weight + ' ' + size + 'px ' + (mono ? MONO : DISPLAY);
     ctx.textAlign = align;
     ctx.fillStyle = color;
-    ctx.fillText(value, x, y, width);
+    const measured = ctx.measureText(value).width;
+    if (measured > maxWidth) {
+      const fitted = Math.floor(size * maxWidth / measured);
+      ctx.font = weight + ' ' + fitted + 'px ' + (mono ? MONO : DISPLAY);
+    }
+    ctx.fillText(value, x, y, maxWidth);
   }
-  text('TAGDA', 80, 125, 42, 195, WHITE, 'left');
-  text('TIMER', 90 + ctx.measureText('TAGDA').width, 125, 42, 175, MINT, 'left');
-  text((demo ? 'DEMO / ' : '') + 'WRAPPED / ' + m.year, 1000, 122, 34, 540, WHITE, 'right', true);
+  function line(y, color = RULE, width = 2, dash = []) {
+    ctx.beginPath();
+    ctx.setLineDash(dash);
+    ctx.moveTo(L, y); ctx.lineTo(R, y);
+    ctx.strokeStyle = color;
+    ctx.lineWidth = width;
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+  function mark(y) {
+    line(y, EDGE, 3);
+    ctx.fillStyle = RULE;
+    for (let i = 0; i <= 60; i++) {
+      const h = i % 10 === 0 ? 22 : i % 5 === 0 ? 14 : 6;
+      ctx.fillRect(L + i * WIDTH / 60, y - h, 2, h);
+    }
+  }
 
-  const { count, label, stats } = cardFields(m);
-  text(count.toLocaleString('en-US'), 540, 1037, 245, 930, WHITE);
-  text(label.toUpperCase() + ' IN ' + m.year, 540, 1144, 46, 935, MINT, 'center', true);
+  text('TAGDA TIMER', L, 169, 46, 415, INK);
+  text((demo ? 'DEMO / ' : '') + 'WRAPPED / ' + m.year, R, 167, 28, 430, MUTED, { mono:true, align:'right' });
+  line(207, INK, 4);
 
-  ctx.fillStyle = '#423955';
-  for (const y of [1215, 1442, 1669]) ctx.fillRect(82, y, 916, 2);
-  ctx.fillRect(540, 1215, 2, 454);
-  stats.forEach(([key, value], index) => {
-    const x = index % 2 ? 769 : 311, y = index < 2 ? 1297 : 1524;
-    text(key.toUpperCase(), x, y, 32, 415, LILAC, 'center', true);
-    text(value, x, y + 104, 81, 415, index === 3 ? GOLD : WHITE);
+  text('YEAR RECORD', L, 281, 36, 440, RED, { mono:true });
+  text(m.isPartialYear ? 'YEAR TO DATE' : 'FULL YEAR', R, 281, 27, 340, MUTED, { mono:true, align:'right' });
+
+  const readout = count.toLocaleString('en-US');
+  text(readout, 105, 557, 247, 865, INK, { mono:true });
+  text(label.toUpperCase() + ' IN ' + m.year, L, 640, 48, 695, INK);
+  // Registration mark echoes the printed timing ruler.
+  ctx.fillStyle = '#de4728';
+  for (let i = 0; i < 4; i++) {
+    ctx.fillRect(914 + i * 13, 616 - i * 6, 9, 25 + i * 6);
+  }
+
+  mark(715);
+  const rows = [stats[3], ...stats.slice(0, 3)];
+  const jump = 193;
+  rows.forEach(([key, value], index) => {
+    const y = 756 + index * jump;
+    ctx.fillStyle = index === 0 ? INK : (index % 2 === 1 ? '#e9e2d5' : PAPER);
+    ctx.fillRect(L, y, WIDTH, jump - 8);
+    text('0' + (index + 1), L + 24, y + 49, 28, 75, index === 0 ? '#ffc1ae' : RED, { mono:true });
+    text(key.toUpperCase(), L + 100, y + 60, 40, 705, index === 0 ? PAPER : INK);
+    text(value, R - 24, y + 150, 86, 755, index === 0 ? PAPER : INK, { mono:true, align:'right' });
   });
-  text('tagdatimer.me', 540, 1795, 42, 760, WHITE);
+
+  const perforation = 1579;
+  line(perforation, MUTED, 3, [4, 9]);
+  ctx.fillStyle = '#252728';
+  for (const x of [53, 1027]) {
+    ctx.beginPath();
+    ctx.arc(x, perforation, 22, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  text('TIME YOUR NEXT SOLVE', L, 1654, 32, 852, RED, { mono:true });
+  text('tagdatimer.me', L, 1745, 64, 830, INK);
 }
 
 export async function createWrappedCard(metrics, { demo = false } = {}) {
