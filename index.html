@@ -38,17 +38,17 @@
      import hint in Settings over a main.js that has never heard of CubeDesk.
      vercel.json also serves /css/ as `max-age=31536000, immutable`, so a
      stylesheet there will not even be asked about for a year without it. -->
-<link rel="modulepreload" href="js/main.js?v=202">
-<link rel="stylesheet" href="css/fonts.css?v=202">
-<link rel="stylesheet" href="css/tokens.css?v=202">
-<link rel="stylesheet" href="css/base.css?v=202">
-<link rel="stylesheet" href="css/components.css?v=202">
-<link rel="stylesheet" href="css/interactive-layout.css?v=202">
-<link rel="stylesheet" href="css/smart-cube.css?v=202">
-<link rel="stylesheet" href="css/announce.css?v=202">
+<link rel="modulepreload" href="js/main.js?v=203">
+<link rel="stylesheet" href="css/fonts.css?v=203">
+<link rel="stylesheet" href="css/tokens.css?v=203">
+<link rel="stylesheet" href="css/base.css?v=203">
+<link rel="stylesheet" href="css/components.css?v=203">
+<link rel="stylesheet" href="css/interactive-layout.css?v=203">
+<link rel="stylesheet" href="css/smart-cube.css?v=203">
+<link rel="stylesheet" href="css/announce.css?v=203">
 <!-- Phones only: the same query as js/phone.js. A desktop or tablet never
      applies a rule from it, and does not wait on it to paint. -->
-<link rel="stylesheet" href="css/phone.css?v=202" media="(max-width: 640px)">
+<link rel="stylesheet" href="css/phone.css?v=203" media="(max-width: 640px)">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/logo-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/logo-192.png">
@@ -471,6 +471,9 @@
         <div class="times-foot">
           <button class="ghost-btn sm" id="btn-open-history" title="All solves  (H)">
             <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg> all
+          </button>
+          <button class="ghost-btn sm" id="btn-wrapped-times" type="button" data-wrapped-launch aria-haspopup="dialog" title="Tagda Wrapped: Your 2026 in cubing">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.25 6.75L21 12l-6.75 2.25L12 21l-2.25-6.75L3 12l6.75-2.25z"/></svg><span data-wrapped-label>Wrapped</span>
           </button>
           <button class="ghost-btn sm danger" id="btn-clear-session" title="Clear session  (Ctrl+Shift+Del)">
             <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg> clear
@@ -933,7 +936,7 @@
 </script>
 <script type="module">
   // Import completion includes asynchronous dependencies such as the saved language.
-  if (location.protocol !== 'file:') import('./js/main.js?v=202').catch(window.__tdtBootModuleError);
+  if (location.protocol !== 'file:') import('./js/main.js?v=203').catch(window.__tdtBootModuleError);
 </script>
 <script nomodule>window.__tdtBootFail("This browser does not support JavaScript modules.");</script>
 </body>

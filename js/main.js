@@ -149,6 +149,75 @@ const loadPanels = lazy(() => import('./panels.js'), m => (_panels = m));
 let _share = null;
 const loadShare = lazy(() => import('./sharedlg.js'), m => (_share = m));
 
+// Neither loading the timer nor opening Statistics should scan every solve.
+// Keep the underlying drawer so closing the story restores its exact state.
+let wrappedPending = false, wrappedOpen = false;
+app.openWrapped = async (button) => {
+  const lifetime = new AbortController();
+  const { signal } = lifetime;
+  const launcherVisible = () => !button || (button.isConnected && button.getClientRects().length > 0);
+  const canShow = () => !signal.aborted && timerIdle() && !fmcAttempting() && !app.layoutEditor?.editing
+    && launcherVisible();
+  if (wrappedPending || wrappedOpen) return;
+  if (!canShow()) {
+    if (button && launcherVisible() && !app.layoutEditor?.editing) toast(t('Finish your attempt before opening Wrapped'));
+    return;
+  }
+  wrappedPending = true;
+  let cancelled = false;
+  const cancelPending = () => {
+    cancelled = true;
+    lifetime.abort();
+  };
+  window.addEventListener('sync:identity-changed', cancelPending, { once: true, signal });
+  window.addEventListener('keydown', e => {
+    if (!wrappedOpen && e.key === 'Escape') cancelPending();
+  }, { capture: true, signal });
+  const host = button?.parentElement;
+  const screen = button?.closest('.ph-screen, #drawer');
+  const observer = host && new MutationObserver(() => {
+    if (!wrappedOpen && !launcherVisible()) cancelPending();
+  });
+  observer?.observe(host, { childList: true });
+  if (screen) observer?.observe(screen, { attributes: true, attributeFilter: ['hidden'] });
+  let dismissLoading;
+  const loadingNotice = !button && setTimeout(() => {
+    if (!signal.aborted) dismissLoading = toast(t('Opening Tagda Wrapped...'), { hold: true });
+  }, 250);
+  const labelNode = button?.querySelector('[data-wrapped-label]') || button;
+  const label = labelNode?.textContent;
+  if (labelNode) {
+    button.setAttribute('aria-busy', 'true');
+    labelNode.textContent = t('Opening...');
+  }
+  try {
+    const [recap] = await Promise.all([import('./wrapped.js'), loadWidgetStyle('wrapped')]);
+    if (!canShow()) return; // The drawer or account may have changed while loading.
+    await recap.showWrapped({
+      canShow,
+      signal,
+      onOpen: () => { wrappedOpen = true; },
+      onClose: () => {
+        wrappedOpen = false;
+        lifetime.abort();
+        if (button && launcherVisible()) button.focus({ preventScroll: true });
+      },
+    });
+  } catch (err) {
+    if (!cancelled) lazyFailed('Tagda Wrapped', err);
+  } finally {
+    clearTimeout(loadingNotice);
+    dismissLoading?.();
+    observer?.disconnect();
+    if (!wrappedOpen) lifetime.abort();
+    wrappedPending = false;
+    if (labelNode) {
+      button.removeAttribute('aria-busy');
+      labelNode.textContent = label;
+    }
+  }
+};
+
 let _recon = null;
 /* The phone's dock, tabs and sheets, once wirePhoneShell() has run. */
 let phoneShell = null;
@@ -6405,7 +6474,7 @@ const isTyping = () => {
   // whole keyboard — spacebar included — goes dead.
   return editable && a.offsetParent !== null;
 };
-const modalOpen = () => !!app.layoutEditor?.editing || !!$('.sotd-intro') || competitionOpen() || drawerOpen() || paletteOpen() || popoverOpen() || shareOpen() || reconOpen() || xp1Open() || announcementModal() || replayOpen();
+const modalOpen = () => wrappedOpen || !!app.layoutEditor?.editing || !!$('.sotd-intro') || competitionOpen() || drawerOpen() || paletteOpen() || popoverOpen() || shareOpen() || reconOpen() || xp1Open() || announcementModal() || replayOpen();
 
 /* Swipe the scramble on a touch screen, the way csTimer does: left for the
    next one, right for the one before. Only on #scramble-zone, which is outside
@@ -6458,7 +6527,7 @@ function wireInput() {
      timer below never see the press. The arrows and N still work from the
      shortcut handler. */
   document.addEventListener('keydown', (e) => {
-    if (!app.settings.scramblesOnly || e.code !== 'Space' || isTyping() || modalOpen()) return;
+    if (!app.settings.scramblesOnly || e.code !== 'Space' || isTyping() || modalOpen() || e.target.closest?.('[data-wrapped-launch]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -6476,7 +6545,7 @@ function wireInput() {
      controls in the Settings links keep their native keyboard behaviour. */
   let vSpace = false;
   document.addEventListener('keydown', (e) => {
-    if (!vcube || !virtualLive() || !app.session.virtual || loadingSession || isTyping() || modalOpen() || e.target.closest('#vcube-tools')) return;
+    if (!vcube || !virtualLive() || !app.session.virtual || loadingSession || isTyping() || modalOpen() || e.target.closest('#vcube-tools, [data-wrapped-launch]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     if (!e.shiftKey && ['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(e.code)) {
       e.preventDefault(); e.stopImmediatePropagation();
@@ -6519,7 +6588,7 @@ function wireInput() {
      (see wireStackmat), and Escape cancels as usual. */
   let smSpace = false;
   document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || inputMode() !== 'stackmat' || isTyping() || modalOpen()) return;
+    if (e.code !== 'Space' || inputMode() !== 'stackmat' || isTyping() || modalOpen() || e.target.closest?.('[data-wrapped-launch]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -6562,9 +6631,8 @@ function wireInput() {
     }
     if (!timerInputLive() || e.repeat || stopKeys.has(e.code || e.key)) return;
     if (isTyping() || e.metaKey || e.ctrlKey || e.altKey) return;
-    // The metronome window's own buttons keep the spacebar: pressing Start with
-    // the keyboard must not also start a solve.
-    if (e.target?.closest?.('#metro')) return;
+    // Metronome and Wrapped controls keep their native Space activation.
+    if (wrappedOpen || e.target?.closest?.('#metro, [data-wrapped-launch]')) return;
     if (e.code !== 'Space') return;
     e.preventDefault();
     if (modalOpen()) return;
@@ -6809,6 +6877,7 @@ function wireChrome() {
   // waiting for the window to be closed.
   window.addEventListener('sotd-done', syncSotdChip);
   $('#btn-about').addEventListener('click', () => openPanel('About', 'buildAbout', undefined, app));
+  $('#btn-wrapped-times')?.addEventListener('click', e => app.openWrapped(e.currentTarget));
   $('#btn-open-history').addEventListener('click', () => openPanel(t('All solves'), 'buildHistory', { wide: true }, app));
 
   /* Compact topbar menu. The panel is the icon row itself (see the CSS at the
@@ -7107,7 +7176,7 @@ function wireMascot() {
 const STRAY_KEY_MS = 400;
 function wireShortcuts() {
   document.addEventListener('keydown', async (e) => {
-    if (isTyping()) return;
+    if (wrappedOpen || isTyping()) return;
     const k = e.key;
     const mod = e.ctrlKey || e.metaKey;
     // Which named action this key is bound to (keybinds.js); null for none.
@@ -7253,6 +7322,7 @@ function openPaletteWithCommands() {
     }
     out.push(
       { kind: 'go', label: 'Statistics', key: keyLabel('stats'), run: () => $('#btn-stats').click() },
+      { kind: 'go', label: 'Tagda Wrapped 2026', keywords: t('year in cubing recap'), run: () => app.openWrapped() },
       { kind: 'go', label: t('All solves'), key: keyLabel('history'), run: () => $('#btn-open-history').click() },
       { kind: 'go', label: 'Appearance', key: keyLabel('appearance'), run: () => $('#btn-theme').click() },
       { kind: 'go', label: 'Settings', key: keyLabel('settings'), run: () => $('#btn-settings').click() },
