@@ -6,7 +6,7 @@ export async function statsShareRequest(user, path = '/share', method = 'GET', f
   if (!user || !user.uid) throw new Error('account-required');
   const token = await user.getIdToken();
   const r = await fetcher(ROOT + path, { method, headers: { authorization: `Bearer ${token}` }, cache: 'no-store', credentials: 'omit', signal });
-  if (!r.ok) throw new Error(`stats-share-${r.status}`);
+  if (!r.ok) throw Object.assign(new Error(`stats-share-${r.status}`), { status: r.status });
   return r.json();
 }
 /* A refresh that fails leaves the public feed unserved (the Worker drops the
@@ -16,10 +16,14 @@ function staleNotice(stale) {
   try { globalThis.dispatchEvent?.(new CustomEvent('stats-share:stale', { detail: { stale } })); }
   catch { /* no window here: nothing to tell */ }
 }
+function authorizationLost(error) {
+  return error?.status === 401 || ['auth/user-token-expired', 'auth/user-disabled',
+    'auth/user-not-found', 'auth/invalid-user-token', 'auth/id-token-revoked'].includes(error?.code);
+}
 export function watchStatsSharing(sdk, user,
     { request = statsShareRequest, delay = 2000, retry = 5000, heartbeat = 8 * 60_000, notify = staleNotice } = {}) {
   let stopped = false, enabled = false, stale = false, timer = null, running = false, dirty = false, backoff = retry;
-  let controller = null, renewal = null;
+  let controller = null, renewal = null, needsSignIn = false;
   function stopRenewal() { clearInterval(renewal); renewal = null; }
   function setStale(next) {
     if (stale === next) return;
@@ -41,15 +45,24 @@ export function watchStatsSharing(sdk, user,
       await request(user, '/refresh', 'POST', fetch, controller.signal);
       backoff = retry;
       setStale(false);
-    } catch {
-      if (!stopped && enabled) { setStale(true); dirty = true; backoff = Math.min(backoff * 2, 60000); }
+    } catch (error) {
+      if (!stopped && enabled) {
+        setStale(true);
+        if (authorizationLost(error)) {
+          // The SDK may retain a stale User while the server already rejects
+          // the session. Do not continue refreshing that account indefinitely.
+          needsSignIn = true; enabled = false; dirty = false; stopRenewal();
+        } else {
+          dirty = true; backoff = Math.min(backoff * 2, 60000);
+        }
+      }
     } finally {
       controller = null; running = false;
       if (dirty) schedule(backoff === retry ? delay : backoff);
     }
   }
   const unsub = sdk.onValue(sdk.ref(sdk.db, `users/${user.uid}/statsShare/digest`), snap => {
-    if (stopped) return;
+    if (stopped || needsSignIn) return;
     enabled = typeof snap.val() === 'string' && /^[a-f0-9]{64}$/.test(snap.val());
     if (enabled) {
       schedule();

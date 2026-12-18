@@ -434,6 +434,22 @@ test('an unavailable guard fails closed instead of serving uncounted or maybe-st
   assert.equal((await broken.req('/share', 'GET', owner)).status, 503);
 });
 
+test('a server-rejected session stops refresh and renewal even if the SDK still holds the user', async () => {
+  let listener, calls = 0;
+  const notices = [];
+  const sdk = { auth: { currentUser: user }, db: {}, ref: (_, p) => p, onValue: (p, fn) => { listener = fn; return () => {}; } };
+  const w = watchStatsSharing(sdk, user, { delay: 1, retry: 1, heartbeat: 5, notify: stale => notices.push(stale),
+    request: async () => { calls++; throw Object.assign(new Error('unauthorized'), { status: 401 }); } });
+  try {
+    listener({ val: () => 'a'.repeat(64) });
+    assert.equal(await until(() => notices.at(-1) === true), true);
+    assert.equal(sdk.auth.currentUser, user);
+    listener({ val: () => 'b'.repeat(64) });
+    w.changed();
+    assert.equal(await until(() => calls > 1, 30), false);
+  } finally { w.stop(); }
+});
+
 test('the watcher reports a failed refresh as out of date and clears it after a good one', async () => {
   let listener, calls = 0, fail = true;
   const notices = [];
