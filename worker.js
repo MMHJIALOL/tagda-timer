@@ -72,7 +72,7 @@ export default {
     const url = new URL(request.url);
     const { pathname, search } = url;
     if (pathname === '/api/v1/stats' || pathname.startsWith('/api/v1/stats/')) {
-      return statsShare(request, env, { claims, customToken });
+      return statsShare(request, env, { claims });
     }
     if (pathname.startsWith('/__/auth/')) {
       return fetch(new Request(`https://tagda-timer.firebaseapp.com${pathname}${search}`, request));

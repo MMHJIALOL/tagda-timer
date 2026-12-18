@@ -10,6 +10,8 @@ package-lock.json
 wrangler.jsonc
 worker.js
 js/stats-share-worker.js
+js/stats-share-guard.js
+js/stats-share-guard.fixture.mjs
 js/stats-share.check.mjs
 tools/verify-stats-share-rules.mjs
 # Same reason as .vercelignore: it writes to whoever's synced data is signed in.

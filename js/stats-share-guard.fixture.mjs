@@ -12,6 +12,7 @@ export function guardRuntime() {
     async get(key) { const held = map.get(key); return held === undefined ? undefined : structuredClone(held); },
     async put(key, value) { map.set(key, structuredClone(value)); },
     async delete(key) { map.delete(key); },
+    async setAlarm(when) { map.set('test:alarm', when); },
   });
   const instance = name => {
     let held = objects.get(name);
@@ -34,6 +35,7 @@ export function guardRuntime() {
       }),
     },
     restart() { objects.clear(); },
+    alarm(name) { return instance(name).alarm(); },
     break() { broken = true; },
     refuseWhen(predicate) { refuse = predicate; },
     get requests() { return requests; },

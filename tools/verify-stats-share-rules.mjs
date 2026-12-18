@@ -4,7 +4,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
-import { statsShare, digest, STATS_READER_UID } from '../js/stats-share-worker.js';
+import { statsShare, digest } from '../js/stats-share-worker.js';
 import { guardRuntime, testIngress } from '../js/stats-share-guard.fixture.mjs';
 
 const base = new URL(process.env.RTDB || 'http://127.0.0.1:9000');
@@ -19,8 +19,10 @@ const token = (uid, provider = 'google.com') => `${encode({ alg: 'none', typ: 'J
   iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600,
   firebase: { sign_in_provider: provider, identities: {} },
 })}.`;
-const owner = token('alice'), other = token('bob'), reader = token(STATS_READER_UID, 'custom');
-const wrongProvider = token(STATS_READER_UID, 'google.com');
+const owner = token('alice'), other = token('bob');
+const legacyIdentity = token('unrelated-custom-actor', 'custom');
+const reader = undefined; // The gate must require no service credential.
+const wrongProvider = token('unrelated-google-actor', 'google.com');
 const anonymousOwner = token('alice', 'anonymous');
 const url = path => new URL(`/${path}.json?ns=${namespace}`, base);
 let checks = 0;
@@ -37,8 +39,8 @@ const userPath = 'users/alice', sharePath = `${userPath}/statsShare`;
 const solvePath = `${userPath}/solves/s1`;
 const guard = guardRuntime();
 // The real database, reached through a fetcher that can fail one class of
-// write, to reproduce a refresh whose snapshot write fails while the database
-// still holds and serves the previous copy.
+// write, to reproduce a refresh whose gate write fails while the database
+// still holds and serves the previous marker.
 let breakWrites = false;
 const fetcher = async (url, init = {}) => {
   if (breakWrites && init.method === 'PUT' && String(url).includes('/statsShare')) throw new Error('database write failed');
@@ -48,11 +50,11 @@ const env = { RTDB_URL: base.origin, RTDB_NS: namespace, STATS_GUARD: guard.name
 const claims = jwt => {
   try { return JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString()); } catch { return null; }
 };
-// Only the test identity is returned; authorization is enforced by the real
-// database rules, not this test harness. No production token minting is used.
+// Private mutations are authorized by emulator Firebase rules. Public checks
+// use only the exact marker, without a mint function or a database credential.
 const route = (path = '', method = 'GET', auth) => statsShare(new Request(`https://tagda.invalid/api/v1/stats${path}`, {
   method, headers: auth ? { authorization: `Bearer ${auth}` } : {},
-}), env, { claims, customToken: async (_, uid) => { assert.equal(uid, STATS_READER_UID); return reader; }, fetcher });
+}), env, { claims, fetcher });
 async function api(path, method, auth, status) {
   const r = await route(path, method, auth);
   assert.equal(r.status, status, `${method} API${path}: ${r.status}`);
@@ -61,8 +63,7 @@ async function api(path, method, auth, status) {
 }
 const solve = { id: 's1', event: '333', createdAt: 100, timeMs: 9000, penalty: '+2', comment: 'PRIVATE', scramble: 'R U' };
 const h = 'f'.repeat(64);
-const payload = JSON.stringify({ truncated: false, rows: [{ event: '333', createdAt: 100, timeMs: 9000 }] });
-const fixture = { digest: h, snapshots: { [h]: { seq: 1, updatedAt: 1, payload } } };
+const fixture = { digest: h, gates: { [h]: { seq: 1, updatedAt: 1 } } };
 let loaded = false;
 try {
   const r = await fetch(url('.settings/rules'), { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: rules, redirect: 'error' });
@@ -70,38 +71,42 @@ try {
   loaded = true;
   await call(solvePath, { method: 'PUT', auth: owner, body: solve });
   await call(solvePath, { auth: owner });
-  for (const auth of [undefined, other, reader]) {
+  for (const auth of [undefined, other, legacyIdentity]) {
     await call(solvePath, { auth, allowed: false });
     await call(solvePath, { method: 'PUT', auth, body: solve, allowed: false });
   }
   assert.deepEqual(await api('/share', 'GET', owner, 200), { enabled: false, stale: false, updatedAt: null });
-  await api('', 'GET', `tt1.alice.${'a'.repeat(64)}`, 404);
-  for (const auth of [undefined, other, reader, anonymousOwner]) {
+  await api('', 'GET', `tt1.${'a'.repeat(64)}`, 404);
+  for (const auth of [undefined, other, legacyIdentity, anonymousOwner]) {
     await call(sharePath, { method: 'PUT', auth, body: fixture, allowed: false });
   }
   for (const body of [
     { ...fixture, extra: true },
-    { digest: h, snapshots: { [h]: { updatedAt: 1 } } },
+    { digest: h, gates: { [h]: { updatedAt: 1 } } },
     { ...fixture, digest: 'not-a-digest' },
-    { digest: h, snapshots: { ['e'.repeat(64)]: fixture.snapshots[h] } },
-    { digest: h, snapshots: { [h]: { seq: 1, updatedAt: 1, payload: 'x'.repeat(1000001) } } },
-    { digest: h, snapshots: { [h]: { ...fixture.snapshots[h], private: 'no' } } },
+    { digest: h, gates: { ['e'.repeat(64)]: fixture.gates[h] } },
+    { digest: h, gates: { [h]: { seq: 1, updatedAt: 1, payload: 'x'.repeat(1000001) } } },
+    { digest: h, gates: { [h]: { ...fixture.gates[h], private: 'no' } } },
   ]) await call(sharePath, { method: 'PUT', auth: owner, body, allowed: false });
 
   await call(sharePath, { method: 'PUT', auth: owner, body: fixture });
-  await call(`${sharePath}/snapshots/${h}`, { auth: reader, allowed: false });
+  await call(`${sharePath}/gates/${h}`, { auth: reader, allowed: false });
   await call(sharePath, { method: 'DELETE', auth: owner });
 
   const first = (await api('/share', 'POST', owner, 200)).token;
-  const firstHash = await digest(first), exact = `${sharePath}/snapshots/${firstHash}`;
-  assert.match(first, /^tt1\.alice\.[a-f0-9]{64}$/);
+  const firstHash = await digest(first), exact = `${sharePath}/gates/${firstHash}`;
+  assert.match(first, /^tt1\.[a-f0-9]{64}$/);
   const state = await (await call(sharePath, { auth: owner })).json();
   assert.equal(state.digest, firstHash);
   assert.ok(!JSON.stringify(state).includes(first));
   assert.ok(!JSON.stringify(state).includes('PRIVATE'));
-  await call(exact, { auth: reader });
-  for (const auth of [undefined, other, wrongProvider]) await call(exact, { auth, allowed: false });
-  for (const path of ['users', userPath, `${userPath}/solves`, sharePath, `${sharePath}/digest`, `${sharePath}/snapshots`, `${sharePath}/snapshots/${h}`]) {
+  const gate = await (await call(exact, { auth: reader })).json();
+  assert.deepEqual(Object.keys(gate).sort(), ['seq', 'updatedAt']);
+  assert.ok(Number.isSafeInteger(gate.seq) && Number.isSafeInteger(gate.updatedAt));
+  assert.ok(!JSON.stringify(state).includes('9000'));
+  for (const auth of [other, wrongProvider, legacyIdentity]) await call(exact, { auth, allowed: false });
+  for (const path of ['users', userPath, `${userPath}/solves`, sharePath, `${sharePath}/digest`,
+    `${sharePath}/gates`, `${sharePath}/gates/${h}`, `${sharePath}/snapshots/${firstHash}`]) {
     await call(path, { auth: reader, allowed: false });
   }
   await call(exact, { method: 'DELETE', auth: reader, allowed: false });
@@ -119,8 +124,8 @@ try {
 
   // A refresh that fails writes the out-of-date marker instead of a snapshot
   // (the Worker drops the published copy). The rules accept that record and
-  // the reader account cannot read the old snapshot any more.
-  const secondHash = await digest(second), secondPath = `${sharePath}/snapshots/${secondHash}`;
+  // no caller can read the old marker any more.
+  const secondHash = await digest(second), secondPath = `${sharePath}/gates/${secondHash}`;
   await call(sharePath, { method: 'PUT', auth: owner, body: { digest: secondHash, stale: true } });
   assert.deepEqual(await api('/share', 'GET', owner, 200), { enabled: true, stale: true, updatedAt: null });
   await call(secondPath, { auth: reader, allowed: false });
@@ -129,12 +134,12 @@ try {
   // A good refresh publishes again and clears the marker.
   const republished = (await api('/share', 'POST', owner, 200)).token;
   assert.equal((await api('/share', 'GET', owner, 200)).stale, false);
-  await call(`${sharePath}/snapshots/${await digest(republished)}`, { auth: reader });
+  await call(`${sharePath}/gates/${await digest(republished)}`, { auth: reader });
 
-  // A refresh whose snapshot write fails, with the database otherwise healthy:
-  // the copy is still in the database and still readable by the reader account,
-  // so only the out-of-date flag can be what stops it being served.
-  const livePath = `${sharePath}/snapshots/${await digest(republished)}`;
+  // A refresh whose gate write fails, with the database otherwise healthy:
+  // the marker remains readable, but it has never contained any solve data
+  // and the private projection has been invalidated independently.
+  const livePath = `${sharePath}/gates/${await digest(republished)}`;
   await call(livePath, { auth: reader });
   breakWrites = true;
   const failedRefresh = await route('/refresh', 'POST', owner);
@@ -155,8 +160,8 @@ try {
   await call('users/carol/solves/c1', { method: 'PUT', auth: carol, body: { id: 'c1', event: '333', createdAt: 200, timeMs: 8000, penalty: 'none' } });
   const carolToken = (await api('/share', 'POST', carol, 200)).token;
   const carolHash = await digest(carolToken);
-  await call(`${carolShare}/snapshots/${carolHash}`, { auth: reader });
-  await call(`${carolShare}/snapshots/${await digest(republished)}`, { auth: reader, allowed: false });
+  await call(`${carolShare}/gates/${carolHash}`, { auth: reader });
+  await call(`${carolShare}/gates/${await digest(republished)}`, { auth: reader, allowed: false });
   assert.deepEqual((await api('', 'GET', carolToken, 200)).solves,
     [{ event: '333', createdAt: 200, unit: 'ms', value: 8000, penalty: 'none', result: 8000 }]);
   await call(carolShare, { auth: reader, allowed: false });
@@ -171,7 +176,10 @@ try {
   assert.equal(stale.status, 412);
   await api('', 'GET', second, 404);
   const third = (await api('/share', 'POST', owner, 200)).token;
+  const accountGate = `${sharePath}/gates/${await digest(third)}`;
+  await call(accountGate, { auth: reader });
   await call(userPath, { method: 'DELETE', auth: owner });
+  await call(accountGate, { auth: reader, allowed: false });
   await api('', 'GET', third, 404);
   console.log(`PASS: rules compiled; ${checks} RTDB/API authorization, schema, sync and revocation checks`);
 } finally {

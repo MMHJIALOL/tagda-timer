@@ -6,9 +6,9 @@
  *
  * Objects are named by what they guard, so unrelated credentials and shares
  * never queue behind each other:
- *   read:<token digest>  one fixed one-minute window of public reads
+ *   read:<token digest>  private expiring routing and public-read window
  *   refresh:<uid>        one fixed one-minute window of refreshes
- *   share:<uid>          the share's out-of-date flag and refresh ordering
+ *   share:<uid>          the expiring projection and refresh ordering
  *
  * State is kept in the object's own durable storage (SQLite-backed, the only
  * kind the Workers Free plan offers), so an evicted or restarted object keeps
@@ -17,6 +17,8 @@
 export const LIMITS = { READ: 60, REFRESH: 30, WINDOW_MS: 60_000 };
 export const SNAPSHOT_TTL_MS = 15 * 60_000;
 const HEX_DIGEST = /^[a-f0-9]{64}$/;
+const UID = /^[A-Za-z0-9]{1,128}$/;
+export const MAX_PROJECTION_BYTES = 1_000_000;
 
 /* Thrown when the binding is missing or the object cannot answer. Callers fail
  * closed: a request that cannot be counted or cannot learn whether the share is
@@ -50,11 +52,14 @@ async function shareState(storage) {
   const held = await storage.get('share');
   return held && Number.isSafeInteger(held.seq) ? held : { seq: 0 };
 }
-function active(state, now = Date.now()) {
-  const value = state.published;
-  return value?.seq === state.seq && HEX_DIGEST.test(value.digest) &&
-    Number.isSafeInteger(value.expiresAt) && now < value.expiresAt ? value : null;
+function active(value, now = Date.now()) {
+  return !!value && Number.isSafeInteger(value.seq) && value.seq > 0 &&
+    HEX_DIGEST.test(value.digest) && Number.isSafeInteger(value.expiresAt) && now < value.expiresAt;
 }
+function projectionRef(state) {
+  return state.published?.seq === state.seq && active(state.published) ? state.published : null;
+}
+function metadata({ digest, seq, expiresAt }) { return { digest, seq, expiresAt }; }
 
 export class StatsGuard {
   constructor(state) { this.state = state; }
@@ -68,26 +73,59 @@ export class StatsGuard {
         case 'limit':
           return reply(200, await spend(storage, body));
         case 'begin': {
-          const { seq } = await shareState(storage);
-          const next = { seq: seq + 1, expiresAt: Date.now() + SNAPSHOT_TTL_MS };
+          const state = await shareState(storage);
+          if (!HEX_DIGEST.test(body.digest) || (!body.newKey && state.digest !== body.digest)) {
+            return reply(200, { seq: null });
+          }
+          const next = { seq: state.seq + 1, digest: state.digest ?? null,
+            pending: { digest: body.digest, expiresAt: Date.now() + SNAPSHOT_TTL_MS } };
+          // Durable and atomic: any prior projection is gone before a new
+          // Firebase publication is attempted.
           await storage.put('share', next);
           return reply(200, { seq: next.seq });
         }
         case 'ok': {
-          const state = await shareState(storage);
-          if (body.seq !== state.seq || !HEX_DIGEST.test(body.digest) ||
-              !Number.isSafeInteger(state.expiresAt) || state.expiresAt <= Date.now()) {
-            return reply(200, { accepted: false });
+          const state = await shareState(storage), pending = state.pending;
+          if (body.seq !== state.seq || !pending || pending.digest !== body.digest || pending.expiresAt <= Date.now() ||
+              typeof body.payload !== 'string' || new TextEncoder().encode(body.payload).byteLength > MAX_PROJECTION_BYTES) {
+            return reply(200, { publication: null });
           }
-          state.published = { seq: state.seq, digest: body.digest, expiresAt: state.expiresAt };
-          await storage.put('share', state);
-          return reply(200, { accepted: true });
+          const info = { seq: state.seq, digest: body.digest, expiresAt: pending.expiresAt };
+          await storage.setAlarm(info.expiresAt);
+          await storage.put('share', { seq: state.seq, digest: body.digest, published: { ...info, payload: body.payload } });
+          return reply(200, { publication: info });
         }
-        case 'state':
-          return reply(200, { publication: active(await shareState(storage)) });
+        case 'state': {
+          const pub = projectionRef(await shareState(storage));
+          return reply(200, { publication: pub ? metadata(pub) : null });
+        }
+        case 'result': {
+          const pub = projectionRef(await shareState(storage));
+          const payload = pub?.seq === body.seq && pub.digest === body.digest ? pub.payload : null;
+          return reply(200, { payload });
+        }
         case 'revoke': {
           const state = await shareState(storage);
-          if (state.published?.digest === body.digest) await storage.put('share', { seq: state.seq + 1 });
+          if (state.digest === body.digest || state.pending?.digest === body.digest) {
+            await storage.put('share', { seq: state.seq + 1 });
+          }
+          return reply(200, {});
+        }
+        case 'route-set': {
+          const prior = await storage.get('route');
+          if (!UID.test(body.uid) || !active(body) || body.expiresAt > Date.now() + SNAPSHOT_TTL_MS ||
+              (active(prior) && (prior.uid !== body.uid || prior.seq > body.seq))) return reply(200, { accepted: false });
+          await storage.setAlarm(body.expiresAt);
+          await storage.put('route', { ...metadata(body), uid: body.uid });
+          return reply(200, { accepted: true });
+        }
+        case 'route-read': {
+          const route = await storage.get('route');
+          return reply(200, { route: active(route) ? route : null });
+        }
+        case 'route-revoke': {
+          const route = await storage.get('route');
+          if (route?.uid === body.uid) await storage.delete('route');
           return reply(200, {});
         }
         default:
@@ -96,6 +134,24 @@ export class StatsGuard {
     } catch {
       return reply(500, { error: 'guard' });
     }
+  }
+
+  // The read boundary already enforces the lease. Alarms additionally remove
+  // expired data from storage, even if this account never returns.
+  async alarm() {
+    const storage = this.state.storage;
+    const state = await shareState(storage);
+    const route = await storage.get('route');
+    const now = Date.now(), next = [];
+    if (state.published) {
+      if (state.published.expiresAt <= now) await storage.put('share', { seq: state.seq, digest: state.digest });
+      else next.push(state.published.expiresAt);
+    }
+    if (route) {
+      if (route.expiresAt <= now) await storage.delete('route');
+      else next.push(route.expiresAt);
+    }
+    if (next.length) await storage.setAlarm(Math.min(...next));
   }
 }
 
@@ -122,24 +178,39 @@ export async function spendLimit(env, kind, key, limit, windowMs = LIMITS.WINDOW
   const out = await ask(env, `${kind}:${key}`, { op: 'limit', limit, windowMs });
   return Number.isSafeInteger(out?.retryAfter) && out.retryAfter > 0 ? out.retryAfter : 0;
 }
-export async function beginShare(env, uid) {
-  const out = await ask(env, `share:${uid}`, { op: 'begin' });
-  if (!Number.isSafeInteger(out?.seq)) throw new GuardUnavailable('seq');
+export async function beginShare(env, uid, digest, newKey) {
+  const out = await ask(env, `share:${uid}`, { op: 'begin', digest, newKey });
+  if (out?.seq !== null && !Number.isSafeInteger(out?.seq)) throw new GuardUnavailable('seq');
   return out.seq;
 }
-export async function sharePublished(env, uid, seq, digest) {
-  return (await ask(env, `share:${uid}`, { op: 'ok', seq, digest })).accepted === true;
+function checkedPublication(publication) {
+  if (publication === null) return null;
+  if (!active(publication)) return null;
+  return publication;
+}
+export async function sharePublished(env, uid, seq, digest, payload) {
+  return checkedPublication((await ask(env, `share:${uid}`, { op: 'ok', seq, digest, payload })).publication);
 }
 export async function sharePublication(env, uid) {
-  const { publication } = await ask(env, `share:${uid}`, { op: 'state' });
-  if (publication === null) return null;
-  if (!Number.isSafeInteger(publication?.seq) || !HEX_DIGEST.test(publication?.digest) ||
-      !Number.isSafeInteger(publication?.expiresAt)) throw new GuardUnavailable('publication');
-  return publication.expiresAt > Date.now() ? publication : null;
+  return checkedPublication((await ask(env, `share:${uid}`, { op: 'state' })).publication);
 }
-
+export async function shareResult(env, uid, seq, digest) {
+  const out = await ask(env, `share:${uid}`, { op: 'result', seq, digest });
+  return typeof out?.payload === 'string' ? out.payload : null;
+}
 export async function revokePublication(env, uid, digest) {
   await ask(env, `share:${uid}`, { op: 'revoke', digest });
+}
+export async function registerRoute(env, uid, publication) {
+  const out = await ask(env, `read:${publication.digest}`, { op: 'route-set', ...publication, uid });
+  return out.accepted === true;
+}
+export async function readRoute(env, digest) {
+  const { route } = await ask(env, `read:${digest}`, { op: 'route-read' });
+  return active(route) && UID.test(route.uid) && route.digest === digest ? route : null;
+}
+export async function revokeRoute(env, uid, digest) {
+  await ask(env, `read:${digest}`, { op: 'route-revoke', uid });
 }
 
 /* The runtime supplies this source address. Do not trust user-supplied proxy
