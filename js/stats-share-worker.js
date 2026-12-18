@@ -1,7 +1,7 @@
 /* Share only a bounded, explicit projection. The reader account can never read
  * users/$uid/solves. The owner authorizes each publication with their ID token. */
-import { LIMITS, GuardUnavailable, spendLimit, beginShare, sharePublished, shareFailed,
-  shareOutOfDate, forgetShare } from './stats-share-guard.js';
+import { LIMITS, SNAPSHOT_TTL_MS, GuardUnavailable, ingressAllowed, spendLimit,
+  beginShare, sharePublished, sharePublication, revokePublication } from './stats-share-guard.js';
 export const STATS_READER_UID = 'tagda-stats-reader';
 export const MAX_ROWS = 2000;
 const MAX_SOURCE_BYTES = 8 * 1024 * 1024;
@@ -108,11 +108,11 @@ async function readShare(db, uid, token) {
   if (!etag) throw new Error('missing etag');
   return { value: await limitedJson(r, MAX_SHARE_BYTES), etag };
 }
-async function publish(db, uid, token, etag, hash) {
+async function publish(db, uid, token, etag, hash, seq) {
   const r = await db(`users/${uid}/solves`, token, {}, { orderBy: '"createdAt"', limitToLast: String(MAX_ROWS + 1) });
   if (!r.ok) throw new Error('source read');
   const payload = JSON.stringify(projectSource(await limitedJson(r, MAX_SOURCE_BYTES)));
-  const value = { digest: hash, snapshots: { [hash]: { updatedAt: { '.sv': 'timestamp' }, payload } } };
+  const value = { digest: hash, snapshots: { [hash]: { seq, updatedAt: { '.sv': 'timestamp' }, payload } } };
   const w = await db(sharePath(uid), token, { method: 'PUT', headers: { 'If-Match': etag }, body: JSON.stringify(value) });
   if (w.status === 412) return false;
   if (!w.ok) throw new Error('share write');
@@ -128,31 +128,30 @@ async function unpublish(db, uid, token, etag, hash) {
     body: JSON.stringify({ digest: hash, stale: true }) });
   return r.ok;
 }
-async function publishOrPause(db, uid, token, etag, hash, served = true) {
+async function publishOrPause(db, uid, token, etag, hash, seq, served = true) {
   try {
-    return await publish(db, uid, token, etag, hash);
+    return await publish(db, uid, token, etag, hash, seq);
   } catch (error) {
     // Nothing was ever served, so there is no copy to stop serving.
     if (served) await unpublish(db, uid, token, etag, hash).catch(() => {});
     throw error;
   }
 }
-/* Every publication is bracketed by the guard: a ticket before the database is
- * touched, and either a success or a failure afterwards. The failure ticket is
- * recorded in the Durable Object, so a refresh that fails because the database
- * write itself failed still stops the public copy being served. A conditional
- * write refused by a newer one (false) is not a failure: that writer's state
- * stands. */
-async function tracked(env, uid, run) {
+/* Public reads require a matching, fresh guard lease and database revision. A
+ * failed publish or lost acknowledgement leaves the lease unpublished, even
+ * if writing a database stale marker also fails. No separate cleanup required. */
+async function tracked(env, uid, hash, run) {
   const seq = await beginShare(env, uid);
-  let result;
-  try { result = await run(); }
-  catch (error) {
-    await shareFailed(env, uid, seq).catch(() => {});
-    throw error;
-  }
-  if (result !== false) await sharePublished(env, uid, seq);
-  return result;
+  if (!await run(seq)) return false;
+  return sharePublished(env, uid, seq, hash);
+}
+function freshSnapshot(snapshot, publication, now = Date.now()) {
+  return !!publication && now < publication.expiresAt && snapshot?.seq === publication.seq &&
+    Number.isSafeInteger(snapshot?.updatedAt) && snapshot.updatedAt >= 0 &&
+    snapshot.updatedAt <= now + 5000 && now < snapshot.updatedAt + SNAPSHOT_TTL_MS;
+}
+function limited(cors, seconds) {
+  return fail(429, 'rate-limited', cors, { 'retry-after': String(seconds) });
 }
 /* Dependency injection keeps the Worker route independently testable without
  * Firebase credentials. claims() is only a routing hint until rules accept
@@ -162,6 +161,10 @@ export async function statsShare(request, env, { claims, customToken, fetcher = 
   const cors = path === READ;
   const db = (p, t, i, q) => database(env, p, t, i, q, fetcher);
   try {
+    if (path !== READ && path !== SHARE && path !== REFRESH) return fail(404, 'not-found');
+    // Bound unauthenticated work before token hashing, Durable Object lookups,
+    // or Firebase calls. Keep independent source budgets for reads and changes.
+    if (!await ingressAllowed(env, request, cors ? 'read' : 'manage')) return limited(cors, 60);
     if (url.search) return fail(400, 'query-not-supported', cors);
     if (path === READ && method === 'OPTIONS') return new Response(null, { status: 204, headers: {
       ...headers(true), 'access-control-allow-methods': 'GET, OPTIONS', 'access-control-allow-headers': 'Authorization', 'access-control-max-age': '0' } });
@@ -171,20 +174,21 @@ export async function statsShare(request, env, { claims, customToken, fetcher = 
       const match = supplied && TOKEN.exec(supplied);
       if (!match) return fail(401, 'share-token-required', true);
       const hash = await digest(supplied);
+      const publication = await sharePublication(env, match[1]);
+      if (publication?.digest !== hash) return fail(404, 'share-not-found', true);
+      // Unknown and expired keys cannot allocate per-key state or
+      // perform expensive authentication/database work.
       const wait = await spendLimit(env, 'read', hash, LIMITS.READ);
-      if (wait) return fail(429, 'rate-limited', true, { 'retry-after': String(wait) });
-      // The flag lives outside the database precisely because a failed refresh
-      // may be unable to write there. Checked before the reader is even minted.
-      if (await shareOutOfDate(env, match[1])) return fail(404, 'share-not-found', true);
+      if (wait) return limited(true, wait);
       const reader = await customToken(env, STATS_READER_UID);
       if (!reader) return fail(503, 'sharing-unavailable', true);
       const r = await db(`${sharePath(match[1])}/snapshots/${hash}`, reader);
       if (denied(r)) return fail(404, 'share-not-found', true);
       if (!r.ok) throw new Error('snapshot read');
-      const value = responseSnapshot(await limitedJson(r, MAX_SHARE_BYTES));
+      const snapshot = await limitedJson(r, MAX_SHARE_BYTES);
+      const value = freshSnapshot(snapshot, publication) ? responseSnapshot(snapshot) : null;
       return value ? json(200, value, true) : fail(404, 'share-not-found', true);
     }
-    if (path !== SHARE && path !== REFRESH) return fail(404, 'not-found');
     const allowed = path === SHARE ? ['GET', 'POST', 'DELETE'] : ['POST'];
     if (!allowed.includes(method)) return fail(405, 'method', false, { allow: allowed.join(', ') });
     const token = /^Bearer ([\w.-]{20,4096})$/.exec(request.headers.get('authorization') || '')?.[1];
@@ -194,35 +198,43 @@ export async function statsShare(request, env, { claims, customToken, fetcher = 
     // Reject cross-origin management calls; never authorize by cookies.
     const origin = request.headers.get('origin');
     if (origin && origin !== url.origin) return fail(403, 'origin');
-    // Enabling, rotating and refreshing each read the whole solve history.
     if (method === 'POST') {
+      // Claims only route the request. Firebase verifies the credential with
+      // a small owner-only read before spending the owner's quota. Rejected
+      // requests never fetch the large snapshot or the private solve source.
+      const proof = await db(`${sharePath(uid)}/digest`, token);
+      if (denied(proof)) return fail(401, 'account-required');
+      if (!proof.ok) throw new Error('owner authentication read');
+      await proof.body?.cancel();
       const wait = await spendLimit(env, 'refresh', uid, LIMITS.REFRESH);
-      if (wait) return fail(429, 'rate-limited', false, { 'retry-after': String(wait) });
+      if (wait) return limited(false, wait);
     }
     const state = await readShare(db, uid, token);
     if (state.denied) return fail(401, 'account-required');
     const hash = activeDigest(state.value);
     if (path === SHARE && method === 'GET') {
-      // The guard is authoritative: a failure it recorded is still reported
-      // when the database never received the matching marker.
-      const stale = !!hash && (await shareOutOfDate(env, uid) || state.value?.stale === true);
-      const snap = !stale && hash && state.value.snapshots?.[hash];
+      const pub = hash && await sharePublication(env, uid);
+      const snap = hash && state.value.snapshots?.[hash];
+      const stale = !!hash && (pub?.digest !== hash || state.value?.stale === true || !freshSnapshot(snap, pub));
       return json(200, { enabled: !!hash, stale,
-        updatedAt: Number.isSafeInteger(snap?.updatedAt) ? snap.updatedAt : null });
+        updatedAt: !stale && Number.isSafeInteger(snap?.updatedAt) ? snap.updatedAt : null });
     }
     if (path === SHARE && method === 'DELETE') {
       const r = await db(sharePath(uid), token, { method: 'DELETE' });
       if (!r.ok) throw new Error('revoke');
-      // Best effort: a leftover flag cannot outlive the next good publication,
-      // which clears it by sequence number.
-      await forgetShare(env, uid).catch(() => {});
+      // Do not reset the guard sequence: an older in-flight attempt must not
+      // be able to publish again after revocation and re-enabling. Firebase's
+      // conditional write and the absence of an active digest enforce revoke.
+      // Drop matching guard metadata too; do not alter a concurrent new key.
+      if (hash) await revokePublication(env, uid, hash).catch(() => {});
       return json(200, { enabled: false });
     }
     if (path === SHARE) {
       if (!await customToken(env, STATS_READER_UID)) return fail(503, 'sharing-unavailable');
       const secret = issueToken(uid);
-      if (!await tracked(env, uid, async () =>
-        publishOrPause(db, uid, token, state.etag, await digest(secret), !!state.value))) {
+      const candidate = await digest(secret);
+      if (!await tracked(env, uid, candidate, seq =>
+        publishOrPause(db, uid, token, state.etag, candidate, seq, !!state.value))) {
         return fail(409, 'share-changed-retry');
       }
       return json(200, { enabled: true, stale: false, token: secret });
@@ -230,7 +242,7 @@ export async function statsShare(request, env, { claims, customToken, fetcher = 
     if (!hash) return json(200, { enabled: false });
     // A stale refresh cannot resurrect revoked or rotated credentials. A CAS
     // failure is retried by the signed-in client using fresh cloud state.
-    if (!await tracked(env, uid, () => publishOrPause(db, uid, token, state.etag, hash))) {
+    if (!await tracked(env, uid, hash, seq => publishOrPause(db, uid, token, state.etag, hash, seq))) {
       return fail(409, 'share-changed-retry');
     }
     return json(200, { enabled: true, stale: false });

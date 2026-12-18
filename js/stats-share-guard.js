@@ -15,6 +15,8 @@
  * counting and keeps the flag. */
 
 export const LIMITS = { READ: 60, REFRESH: 30, WINDOW_MS: 60_000 };
+export const SNAPSHOT_TTL_MS = 15 * 60_000;
+const HEX_DIGEST = /^[a-f0-9]{64}$/;
 
 /* Thrown when the binding is missing or the object cannot answer. Callers fail
  * closed: a request that cannot be counted or cannot learn whether the share is
@@ -42,10 +44,16 @@ async function spend(storage, { limit, windowMs }) {
   return { allowed: true, retryAfter: 0 };
 }
 
-const EMPTY = { seq: 0, ok: 0, stale: false, staleSeq: 0 };
+// Only the last begun publication can become visible. Beginning a new one
+// durably removes the old lease before relying on any Firebase operation.
 async function shareState(storage) {
   const held = await storage.get('share');
-  return held && typeof held.seq === 'number' ? held : { ...EMPTY };
+  return held && Number.isSafeInteger(held.seq) ? held : { seq: 0 };
+}
+function active(state, now = Date.now()) {
+  const value = state.published;
+  return value?.seq === state.seq && HEX_DIGEST.test(value.digest) &&
+    Number.isSafeInteger(value.expiresAt) && now < value.expiresAt ? value : null;
 }
 
 export class StatsGuard {
@@ -60,38 +68,27 @@ export class StatsGuard {
         case 'limit':
           return reply(200, await spend(storage, body));
         case 'begin': {
-          const state = await shareState(storage);
-          state.seq += 1;
-          await storage.put('share', state);
-          return reply(200, { seq: state.seq });
+          const { seq } = await shareState(storage);
+          const next = { seq: seq + 1, expiresAt: Date.now() + SNAPSHOT_TTL_MS };
+          await storage.put('share', next);
+          return reply(200, { seq: next.seq });
         }
         case 'ok': {
-          // A publish that completed after the failure it would clear keeps the
-          // flag: only a refresh newer than the last failure may serve again.
           const state = await shareState(storage);
-          const seq = Number.isSafeInteger(body.seq) ? body.seq : 0;
-          if (seq > state.ok) state.ok = seq;
-          if (state.stale && seq >= state.staleSeq) state.stale = false;
+          if (body.seq !== state.seq || !HEX_DIGEST.test(body.digest) ||
+              !Number.isSafeInteger(state.expiresAt) || state.expiresAt <= Date.now()) {
+            return reply(200, { accepted: false });
+          }
+          state.published = { seq: state.seq, digest: body.digest, expiresAt: state.expiresAt };
           await storage.put('share', state);
-          return reply(200, { stale: state.stale });
+          return reply(200, { accepted: true });
         }
-        case 'fail': {
-          // Marked before the database is consulted again, and written here, so
-          // a refresh that failed because the database write failed still stops
-          // the public copy being served.
+        case 'state':
+          return reply(200, { publication: active(await shareState(storage)) });
+        case 'revoke': {
           const state = await shareState(storage);
-          const seq = Number.isSafeInteger(body.seq) ? body.seq : 0;
-          if (seq > state.ok) { state.stale = true; state.staleSeq = seq; }
-          await storage.put('share', state);
-          return reply(200, { stale: state.stale });
-        }
-        case 'state': {
-          const state = await shareState(storage);
-          return reply(200, { stale: state.stale, seq: state.seq, ok: state.ok });
-        }
-        case 'reset': {
-          await storage.put('share', { ...EMPTY });
-          return reply(200, { stale: false });
+          if (state.published?.digest === body.digest) await storage.put('share', { seq: state.seq + 1 });
+          return reply(200, {});
         }
         default:
           return reply(400, { error: 'op' });
@@ -130,15 +127,30 @@ export async function beginShare(env, uid) {
   if (!Number.isSafeInteger(out?.seq)) throw new GuardUnavailable('seq');
   return out.seq;
 }
-export async function sharePublished(env, uid, seq) {
-  return (await ask(env, `share:${uid}`, { op: 'ok', seq })).stale === true;
+export async function sharePublished(env, uid, seq, digest) {
+  return (await ask(env, `share:${uid}`, { op: 'ok', seq, digest })).accepted === true;
 }
-export async function shareFailed(env, uid, seq) {
-  return (await ask(env, `share:${uid}`, { op: 'fail', seq })).stale === true;
+export async function sharePublication(env, uid) {
+  const { publication } = await ask(env, `share:${uid}`, { op: 'state' });
+  if (publication === null) return null;
+  if (!Number.isSafeInteger(publication?.seq) || !HEX_DIGEST.test(publication?.digest) ||
+      !Number.isSafeInteger(publication?.expiresAt)) throw new GuardUnavailable('publication');
+  return publication.expiresAt > Date.now() ? publication : null;
 }
-export async function shareOutOfDate(env, uid) {
-  return (await ask(env, `share:${uid}`, { op: 'state' })).stale === true;
+
+export async function revokePublication(env, uid, digest) {
+  await ask(env, `share:${uid}`, { op: 'revoke', digest });
 }
-export async function forgetShare(env, uid) {
-  await ask(env, `share:${uid}`, { op: 'reset' });
+
+/* The runtime supplies this source address. Do not trust user-supplied proxy
+ * chains or account IDs for the ingress budget. A shared fallback is safe if
+ * the address is unavailable (e.g. a non-production runtime). */
+export async function ingressAllowed(env, request, group) {
+  const ip = request.headers.get('cf-connecting-ip');
+  const source = ip && ip.length <= 45 && /^[0-9a-f:.]+$/i.test(ip) ? ip : 'unknown';
+  try {
+    const out = await env.STATS_INGRESS.limit({ key: group + ':' + source });
+    if (typeof out?.success !== 'boolean') throw new Error('limiter result');
+    return out.success;
+  } catch (error) { throw new GuardUnavailable(error); }
 }

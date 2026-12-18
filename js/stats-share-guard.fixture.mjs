@@ -7,7 +7,7 @@ import { StatsGuard } from './stats-share-guard.js';
 
 export function guardRuntime() {
   const stores = new Map(), objects = new Map();
-  let requests = 0, broken = false;
+  let requests = 0, broken = false, refuse = null;
   const storage = map => ({
     async get(key) { const held = map.get(key); return held === undefined ? undefined : structuredClone(held); },
     async put(key, value) { map.set(key, structuredClone(value)); },
@@ -28,14 +28,17 @@ export function guardRuntime() {
       get: id => ({
         async fetch(url, init = {}) {
           requests += 1;
-          if (broken) throw new Error('object unavailable');
+          if (broken || refuse?.(JSON.parse(init.body))) throw new Error('object unavailable');
           return instance(id).fetch(new Request(url, init));
         },
       }),
     },
     restart() { objects.clear(); },
     break() { broken = true; },
+    refuseWhen(predicate) { refuse = predicate; },
     get requests() { return requests; },
     store: name => stores.get(name),
   };
 }
+
+export const testIngress = { limit: async () => ({ success: true }) };

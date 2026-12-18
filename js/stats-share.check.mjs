@@ -4,8 +4,8 @@ import { readFile } from 'node:fs/promises';
 import { runInNewContext } from 'node:vm';
 import worker from '../worker.js';
 import { statsShare, digest, projectSolve, projectSource, responseSnapshot, MAX_ROWS, STATS_READER_UID } from './stats-share-worker.js';
-import { LIMITS } from './stats-share-guard.js';
-import { guardRuntime } from './stats-share-guard.fixture.mjs';
+import { LIMITS, SNAPSHOT_TTL_MS } from './stats-share-guard.js';
+import { guardRuntime, testIngress } from './stats-share-guard.fixture.mjs';
 import { watchStatsSharing, changesSolves } from './stats-share-client.js';
 
 const owner = 'owner000000000000000000';
@@ -37,6 +37,7 @@ function backend() {
     // Emulate the intended owner-only rules, not Firebase's rule engine.
     if (token !== owner || !path.startsWith(`users/${uid}/`)) return response(null, 401);
     if (path === `users/${uid}/solves` && method === 'GET') return failSource ? response(null, 500) : response(source);
+    if (path === `users/${uid}/statsShare/digest` && method === 'GET') return response(state?.digest ?? null);
     if (path !== `users/${uid}/statsShare`) return response(null, 401);
     if (method === 'GET') return response(state, 200, { etag: `"${version}"` });
     if (method === 'DELETE') { state = null; version++; return response(null); }
@@ -46,7 +47,7 @@ function backend() {
       if (failWrite) return response(null, 500);
       if (init.headers['If-Match'] !== `"${version}"`) return response(null, 412);
       state = JSON.parse(init.body);
-      if (state.snapshots?.[state.digest]) state.snapshots[state.digest].updatedAt = 500 + version++;
+      if (state.snapshots?.[state.digest]) state.snapshots[state.digest].updatedAt = Date.now();
       version++;
       return response(state);
     }
@@ -62,7 +63,7 @@ function backend() {
 const fixture = ({ share = statsShare, guard = guardRuntime(), binding = true, store = backend() } = {}) => {
   const claims = token => ({ sub: token === other ? 'other1' : uid, firebase: { sign_in_provider: 'google.com' } });
   const customToken = async (e, id) => { assert.equal(id, STATS_READER_UID); return store.mint ? reader : null; };
-  const env = { RTDB_URL: 'https://example.invalid', RTDB_NS: 'test', ...(binding ? { STATS_GUARD: guard.namespace } : {}) };
+  const env = { RTDB_URL: 'https://example.invalid', RTDB_NS: 'test', STATS_INGRESS: testIngress, ...(binding ? { STATS_GUARD: guard.namespace } : {}) };
   const req = (path, method = 'GET', token, headers = {}) => share(new Request(`https://tagda.invalid/api/v1/stats${path}`, { method, headers: { ...(token ? { Authorization: `Bearer ${token}` } : {}), ...headers } }), env, { claims, customToken, fetcher: store.fetcher });
   return { req, calls: store.calls, guard, env, store,
     get state() { return store.state; }, set source(x) { store.source = x; }, set mint(x) { store.mint = x; },
@@ -206,7 +207,7 @@ test('forged claim with wrong provider and unsupported management paths are deni
 
 
 test('actual Worker dispatch protects API routes and preserves static asset fallback', async () => {
-  const env = { ASSETS: { fetch: async () => new Response('asset') } };
+  const env = { STATS_INGRESS: testIngress, ASSETS: { fetch: async () => new Response('asset') } };
   const req = (path, method = 'GET', headers = {}) =>
     worker.fetch(new Request('https://tagda.invalid' + path, { method, headers }), env);
   const missing = await req('/api/v1/stats');
@@ -266,12 +267,13 @@ function multi() {
     // Owner-only, exactly as the rules are: the token's own uid, its own subtree.
     if (!auth || !sources.has(auth) || !path.startsWith(`users/${auth}/`)) return response(null, 401);
     if (path === `users/${auth}/solves`) return response(sources.get(auth));
+    if (path === `users/${auth}/statsShare/digest` && method === 'GET') return response(states.get(auth)?.digest ?? null);
     if (path !== `users/${auth}/statsShare`) return response(null, 401);
     if (method === 'GET') return response(states.get(auth) ?? null, 200, { etag: `"${versions.get(auth) ?? 0}"` });
     if (method === 'PUT') {
       if (init.headers['If-Match'] !== `"${versions.get(auth) ?? 0}"`) return response(null, 412);
       const next = JSON.parse(init.body);
-      if (next.snapshots?.[next.digest]) next.snapshots[next.digest].updatedAt = 100;
+      if (next.snapshots?.[next.digest]) next.snapshots[next.digest].updatedAt = Date.now();
       states.set(auth, next); versions.set(auth, (versions.get(auth) ?? 0) + 1);
       return response(next);
     }
@@ -279,7 +281,7 @@ function multi() {
   };
   const claims = token => (sources.has(token) ? { sub: token, firebase: { sign_in_provider: 'google.com' } } : null);
   const customToken = async (e, id) => { assert.equal(id, STATS_READER_UID); return reader; };
-  const env = { RTDB_URL: 'https://example.invalid', STATS_GUARD: guardRuntime().namespace };
+  const env = { RTDB_URL: 'https://example.invalid', STATS_GUARD: guardRuntime().namespace, STATS_INGRESS: testIngress };
   const req = (path, method = 'GET', token) => statsShare(new Request(`https://tagda.invalid/api/v1/stats${path}`, {
     method, headers: token ? { Authorization: `Bearer ${token}` } : {} }), env, { claims, customToken, fetcher });
   return { req, calls };
@@ -311,22 +313,21 @@ test('a share token reads only the consenting owner\'s published results', async
   // A key that names one account cannot reach another account's share, even
   // when the other account's digest is pasted into it.
   const borrowed = `tt1.bob000000000000000001.${alice.split('.')[2]}`;
+  const before = f.calls.length;
   assert.equal((await f.req('', 'GET', borrowed)).status, 404);
-  assert.equal(f.calls.at(-1).path, `users/bob000000000000000001/statsShare/snapshots/${await digest(borrowed)}`);
-  assert.equal(f.calls.at(-1).auth, reader);
+  assert.equal(f.calls.length, before, 'a nonmatching key does not reach the database');
 });
 
-test('rotation and revocation cut off the old key at the database, not only at the route', async () => {
+test('rotation and revocation remove old snapshots and promptly refuse their keys', async () => {
   const f = fixture();
   const first = await enable(f), firstHash = await digest(first);
   assert.deepEqual(Object.keys(f.state.snapshots), [firstHash]);
   const second = await enable(f), secondHash = await digest(second);
   assert.notEqual(first, second);
   assert.deepEqual(Object.keys(f.state.snapshots), [secondHash]);
+  const before = f.calls.length;
   assert.equal((await f.req('', 'GET', first)).status, 404);
-  // The old key resolves to a path the reader account is refused, not to a copy.
-  assert.equal(f.calls.at(-1).path, `users/${uid}/statsShare/snapshots/${firstHash}`);
-  assert.equal(f.calls.at(-1).token, reader);
+  assert.equal(f.calls.length, before, 'a rotated key does not reach the database');
   assert.equal((await f.req('', 'GET', second)).status, 200);
   assert.equal((await f.req('/share', 'DELETE', owner)).status, 200);
   assert.equal(f.state, null);
@@ -487,13 +488,14 @@ test('a second key, and refreshes for a second account, have their own windows',
   assert.equal(refreshLimited.status, 429);
   const before = f.calls.length;
   assert.equal((await f.req('/refresh', 'POST', owner)).status, 429);
-  assert.equal(f.calls.length, before, 'a limited refresh never reads the source');
+  assert.deepEqual(f.calls.slice(before).map(r => r.path), [`users/${uid}/statsShare/digest`],
+    'a limited refresh authenticates without reading any large/private data');
   // Another account is unaffected.
   const g = fixture();
   assert.equal((await g.req('/refresh', 'POST', owner)).status, 200);
 });
 
-test('the guard object itself: one window, and a failure newer than a success wins', async () => {
+test('the guard object itself: one window, and only the newest completed publication is visible', async () => {
   const g = guardRuntime();
   const call = (name, body) => g.namespace.get(g.namespace.idFromName(name))
     .fetch('https://guard.invalid/', { method: 'POST', body: JSON.stringify(body) }).then(r => r.json());
@@ -503,23 +505,93 @@ test('the guard object itself: one window, and a failure newer than a success wi
   assert.equal(refused.retryAfter, 60);
   assert.equal((await call('read:h2', { op: 'limit', limit: 3 })).allowed, true, 'another key has its own window');
 
+  const hash = 'f'.repeat(64);
   const one = (await call('share:u', { op: 'begin' })).seq;
+  assert.equal((await call('share:u', { op: 'ok', seq: one, digest: hash })).accepted, true);
+  assert.equal((await call('share:u', { op: 'state' })).publication.seq, one);
   const two = (await call('share:u', { op: 'begin' })).seq;
   assert.deepEqual([one, two], [1, 2]);
-  assert.equal((await call('share:u', { op: 'fail', seq: two })).stale, true);
-  // A success from the older attempt arrived late; the newer failure stands.
-  assert.equal((await call('share:u', { op: 'ok', seq: one })).stale, true);
-  assert.equal((await call('share:u', { op: 'ok', seq: two })).stale, false);
-  assert.equal((await call('share:u', { op: 'state' })).stale, false);
-  // The flag survives the object being restarted, because it is in storage.
+  // Starting another refresh pauses reads, even if it never finishes.
+  assert.equal((await call('share:u', { op: 'state' })).publication, null);
+  assert.equal((await call('share:u', { op: 'ok', seq: one, digest: hash })).accepted, false);
   g.restart();
-  assert.equal((await call('share:u', { op: 'state' })).stale, false);
-  const three = (await call('share:u', { op: 'begin' })).seq;
-  await call('share:u', { op: 'fail', seq: three });
+  assert.equal((await call('share:u', { op: 'state' })).publication, null);
+  assert.equal((await call('share:u', { op: 'ok', seq: two, digest: hash })).accepted, true);
   g.restart();
-  assert.equal((await call('share:u', { op: 'state' })).stale, true);
-  assert.equal((await call('share:u', { op: 'reset' })).stale, false);
-  assert.equal((await call('share:u', { op: 'state' })).stale, false);
+  assert.equal((await call('share:u', { op: 'state' })).publication.seq, two);
+  await call('share:u', { op: 'revoke', digest: 'e'.repeat(64) });
+  assert.equal((await call('share:u', { op: 'state' })).publication.seq, two);
+  await call('share:u', { op: 'revoke', digest: hash });
+  assert.equal((await call('share:u', { op: 'state' })).publication, null);
+  assert.equal((await call('share:u', { op: 'ok', seq: two, digest: hash })).accepted, false);
+});
+
+test('unrefreshed publication expires on the server and the same token can recover', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: 1_000_000 });
+  const f = fixture();
+  const token = await enable(f);
+  t.mock.timers.tick(SNAPSHOT_TTL_MS - 1);
+  assert.equal((await f.req('', 'GET', token)).status, 200);
+  t.mock.timers.tick(1);
+  const reads = f.calls.length;
+  assert.equal((await f.req('', 'GET', token)).status, 404);
+  assert.equal(f.calls.length, reads, 'expired lease stops before Firebase');
+  assert.deepEqual(await (await f.req('/share', 'GET', owner)).json(), { enabled: true, stale: true, updatedAt: null });
+  f.source = {};
+  assert.equal((await f.req('/refresh', 'POST', owner)).status, 200);
+  assert.deepEqual((await (await f.req('', 'GET', token)).json()).solves, []);
+});
+
+test('failed publication acknowledgement leaves reads closed after the guard recovers', async () => {
+  const f = fixture();
+  const token = await enable(f);
+  f.source = {};
+  f.guard.refuseWhen(({ op }) => op === 'ok');
+  assert.equal((await f.req('/refresh', 'POST', owner)).status, 503);
+  f.guard.refuseWhen(null);
+  f.guard.restart();
+  assert.equal((await f.req('', 'GET', token)).status, 404);
+  assert.equal((await f.req('/refresh', 'POST', owner)).status, 200);
+  assert.deepEqual((await (await f.req('', 'GET', token)).json()).solves, []);
+});
+
+test('the ingress limit stops requests before guard and Firebase work', async () => {
+  const f = fixture();
+  const token = await enable(f);
+  const before = { guard: f.guard.requests, db: f.calls.length };
+  f.env.STATS_INGRESS = { limit: async ({ key }) => {
+    assert.equal(key, 'read:192.0.2.1');
+    return { success: false };
+  } };
+  const r = await f.req('', 'GET', token, { 'cf-connecting-ip': '192.0.2.1' });
+  assert.equal(r.status, 429);
+  assert.equal(r.headers.get('retry-after'), '60');
+  assert.equal(f.guard.requests, before.guard);
+  assert.equal(f.calls.length, before.db);
+  delete f.env.STATS_INGRESS;
+  assert.equal((await f.req('', 'GET', token)).status, 503);
+});
+
+test('a denied account operation does not use an owner quota', async () => {
+  const f = fixture();
+  assert.equal((await f.req('/refresh', 'POST', forged)).status, 401);
+  assert.equal(f.guard.store('refresh:' + uid), undefined);
+  assert.equal(f.calls.filter(r => r.path.endsWith('/solves')).length, 0);
+});
+
+test('renewal runs only after opt-in and stops on revocation', async () => {
+  let listener, calls = 0;
+  const sdk = { auth: { currentUser: user }, db: {}, ref: (_, p) => p, onValue: (p, fn) => { listener = fn; return () => {}; } };
+  const w = watchStatsSharing(sdk, user, { delay: 1, heartbeat: 10, notify() {}, request: async () => { calls++; } });
+  try {
+    listener({ val: () => null });
+    assert.equal(await until(() => calls > 0, 25), false);
+    listener({ val: () => 'a'.repeat(64) });
+    assert.equal(await until(() => calls >= 2), true);
+    listener({ val: () => null });
+    const before = calls;
+    assert.equal(await until(() => calls > before, 25), false);
+  } finally { w.stop(); }
 });
 
 test('the window is a minute wide and retry-after counts down to it', async (t) => {

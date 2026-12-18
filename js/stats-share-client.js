@@ -17,9 +17,10 @@ function staleNotice(stale) {
   catch { /* no window here: nothing to tell */ }
 }
 export function watchStatsSharing(sdk, user,
-    { request = statsShareRequest, delay = 2000, retry = 5000, notify = staleNotice } = {}) {
+    { request = statsShareRequest, delay = 2000, retry = 5000, heartbeat = 8 * 60_000, notify = staleNotice } = {}) {
   let stopped = false, enabled = false, stale = false, timer = null, running = false, dirty = false, backoff = retry;
-  let controller = null;
+  let controller = null, renewal = null;
+  function stopRenewal() { clearInterval(renewal); renewal = null; }
   function setStale(next) {
     if (stale === next) return;
     stale = next;
@@ -50,14 +51,20 @@ export function watchStatsSharing(sdk, user,
   const unsub = sdk.onValue(sdk.ref(sdk.db, `users/${user.uid}/statsShare/digest`), snap => {
     if (stopped) return;
     enabled = typeof snap.val() === 'string' && /^[a-f0-9]{64}$/.test(snap.val());
-    if (enabled) schedule();
-    else { setStale(false); clearTimeout(timer); timer = null; dirty = false; controller?.abort(); }
-  }, () => { enabled = false; setStale(false); dirty = false; clearTimeout(timer); timer = null; controller?.abort(); });
+    if (enabled) {
+      schedule();
+      if (renewal === null) renewal = setInterval(() => schedule(0), heartbeat);
+    } else {
+      stopRenewal(); setStale(false); clearTimeout(timer); timer = null; dirty = false; controller?.abort();
+    }
+  }, () => { enabled = false; stopRenewal(); setStale(false); dirty = false; clearTimeout(timer); timer = null; controller?.abort(); });
   const online = () => schedule(0);
   globalThis.addEventListener?.('online', online);
+  globalThis.addEventListener?.('focus', online);
   return { changed: schedule, stop() {
-    stopped = true; clearTimeout(timer); controller?.abort(); unsub();
+    stopped = true; stopRenewal(); clearTimeout(timer); controller?.abort(); unsub();
     globalThis.removeEventListener?.('online', online);
+    globalThis.removeEventListener?.('focus', online);
   } };
 }
 export function changesSolves(entry, uid) {

@@ -134,8 +134,11 @@
           "snapshots": {
             ".validate": "newData.hasChild(newData.parent().child('digest').val())",
             "$digest": {
-              ".read": "auth != null && auth.uid === 'tagda-stats-reader' && auth.token.firebase.sign_in_provider === 'custom' && $digest === root.child('users').child($uid).child('statsShare').child('digest').val() && !root.child('users').child($uid).child('statsShare').child('stale').exists() && data.exists()",
-              ".validate": "$digest === newData.parent().parent().child('digest').val() && newData.hasChildren(['updatedAt', 'payload'])",
+              ".read": "auth != null && auth.uid === 'tagda-stats-reader' && auth.token.firebase.sign_in_provider === 'custom' && $digest === root.child('users').child($uid).child('statsShare').child('digest').val() && !root.child('users').child($uid).child('statsShare').child('stale').exists() && data.exists() && data.child('updatedAt').isNumber() && data.child('updatedAt').val() + 900000 > now",
+              ".validate": "$digest === newData.parent().parent().child('digest').val() && newData.hasChildren(['seq', 'updatedAt', 'payload'])",
+              "seq": {
+                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() % 1 === 0"
+              },
               "updatedAt": {
                 ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now"
               },

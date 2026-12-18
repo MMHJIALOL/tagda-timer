@@ -27,7 +27,7 @@ export function buildStatsShareRow() {
   function render() {
     if (!user) { status.textContent = t('Sign in with Google to manage sharing.'); return; }
     if (stale) {
-      status.textContent = t('Your share is out of date: the last refresh failed, so the public link is paused until a refresh succeeds.');
+      status.textContent = t('Your share has expired or could not be refreshed. Keep Tagda open and signed in to resume access with the same key.');
       details.hidden = false;
       return;
     }

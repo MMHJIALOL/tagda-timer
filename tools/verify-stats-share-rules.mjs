@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { randomUUID } from 'node:crypto';
 import { statsShare, digest, STATS_READER_UID } from '../js/stats-share-worker.js';
-import { guardRuntime } from '../js/stats-share-guard.fixture.mjs';
+import { guardRuntime, testIngress } from '../js/stats-share-guard.fixture.mjs';
 
 const base = new URL(process.env.RTDB || 'http://127.0.0.1:9000');
 assert.ok(base.protocol === 'http:' && ['127.0.0.1', 'localhost'].includes(base.hostname)
@@ -44,7 +44,7 @@ const fetcher = async (url, init = {}) => {
   if (breakWrites && init.method === 'PUT' && String(url).includes('/statsShare')) throw new Error('database write failed');
   return fetch(url, init);
 };
-const env = { RTDB_URL: base.origin, RTDB_NS: namespace, STATS_GUARD: guard.namespace };
+const env = { RTDB_URL: base.origin, RTDB_NS: namespace, STATS_GUARD: guard.namespace, STATS_INGRESS: testIngress };
 const claims = jwt => {
   try { return JSON.parse(Buffer.from(jwt.split('.')[1], 'base64url').toString()); } catch { return null; }
 };
@@ -62,7 +62,7 @@ async function api(path, method, auth, status) {
 const solve = { id: 's1', event: '333', createdAt: 100, timeMs: 9000, penalty: '+2', comment: 'PRIVATE', scramble: 'R U' };
 const h = 'f'.repeat(64);
 const payload = JSON.stringify({ truncated: false, rows: [{ event: '333', createdAt: 100, timeMs: 9000 }] });
-const fixture = { digest: h, snapshots: { [h]: { updatedAt: 1, payload } } };
+const fixture = { digest: h, snapshots: { [h]: { seq: 1, updatedAt: 1, payload } } };
 let loaded = false;
 try {
   const r = await fetch(url('.settings/rules'), { method: 'PUT', headers: { Authorization: 'Bearer owner' }, body: rules, redirect: 'error' });
@@ -84,9 +84,13 @@ try {
     { digest: h, snapshots: { [h]: { updatedAt: 1 } } },
     { ...fixture, digest: 'not-a-digest' },
     { digest: h, snapshots: { ['e'.repeat(64)]: fixture.snapshots[h] } },
-    { digest: h, snapshots: { [h]: { updatedAt: 1, payload: 'x'.repeat(1000001) } } },
+    { digest: h, snapshots: { [h]: { seq: 1, updatedAt: 1, payload: 'x'.repeat(1000001) } } },
     { digest: h, snapshots: { [h]: { ...fixture.snapshots[h], private: 'no' } } },
   ]) await call(sharePath, { method: 'PUT', auth: owner, body, allowed: false });
+
+  await call(sharePath, { method: 'PUT', auth: owner, body: fixture });
+  await call(`${sharePath}/snapshots/${h}`, { auth: reader, allowed: false });
+  await call(sharePath, { method: 'DELETE', auth: owner });
 
   const first = (await api('/share', 'POST', owner, 200)).token;
   const firstHash = await digest(first), exact = `${sharePath}/snapshots/${firstHash}`;
