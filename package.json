@@ -3,6 +3,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "test:stats-share": "node --test js/stats-share.check.mjs",
+    "test:stats-share-rules": "node tools/verify-stats-share-rules.mjs",
     "test:virtual-cube": "node --test js/vcube.check.mjs",
     "test:replay-storage": "node --test js/replay-store.check.mjs js/replay-journal.check.mjs",
     "test:replay-ui": "node tools/verify-replay-storage.cjs",

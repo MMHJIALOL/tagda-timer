@@ -829,6 +829,12 @@ merge what is already there. A deleted solve stays deleted everywhere, instead o
 back from another device. One username is shared by your account, race rooms and the SOTD
 leaderboard, and can be edited from the account box.
 
+### Share statistics API
+
+Signed-in users can opt in to a revocable, read-only JSON feed of recent synced
+solve results for external dashboards. See [the API documentation](docs/stats-sharing.md)
+for setup, authentication, privacy limits and the response format.
+
 ### Offline
 A service worker (`sw.js`) keeps a copy of the app, so the site opens with no connection
 at all. Solves and settings were already in IndexedDB and scrambles are generated locally,

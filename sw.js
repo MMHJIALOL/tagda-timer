@@ -18,7 +18,7 @@
    index.html on every deploy so users get it on their next visit instead.
    =========================================================== */
 
-const CACHE = 'tagda-v19'; // Add MoYu smart cube support.
+const CACHE = 'tagda-v20'; // Add MoYu smart cube support; never cache stats sharing API responses.
 
 /* ponytail: time-based pickup of JS-only deploys; a build-step version file
    would make it instant if 3 days ever feels too slow. */
@@ -33,6 +33,7 @@ const PRECACHE = ['/', '/index.html',
   '/css/smart-cube.css?v=193', '/js/smart-cube.js', '/js/smart-cube-core.js', '/js/smart-cube-preview.js', '/js/smart-cube-scramble.js',
   '/js/smart-cube-analysis.js', '/js/smart-cube-algorithms.js', '/js/smart-cube-gyro.js', '/js/cube3.js',
   '/js/sync-auth.js', '/js/sync.js', '/js/sync-queue.js', '/js/inspection-setting.js',
+  '/js/stats-share-client.js', '/js/stats-share-ui.js',
   '/js/algs.js', '/js/algsets.js', '/vendor/gan/gan-3.0.2.js',
   '/vendor/moyu/moyu.js'];
 
@@ -53,6 +54,7 @@ function isImmutable(url) {
  */
 function isCacheable(url, request) {
   if (request.method !== 'GET') return false;
+  if (url.pathname === '/api/v1/stats' || url.pathname.startsWith('/api/v1/stats/')) return false;
   if (isImmutable(url)) return true;
   if (url.origin !== self.location.origin) return false;
   return !url.pathname.startsWith('/__/auth/') && !url.pathname.startsWith('/replay/')

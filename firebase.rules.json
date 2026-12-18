@@ -9,6 +9,7 @@
         ".write": "(auth != null && auth.uid === $uid) || (auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('admins/' + auth.uid).val() === true && !newData.exists())",
 
         "solves": {
+          ".indexOn": ["createdAt"],
           "$id": {
             ".validate": "newData.hasChildren(['id', 'createdAt']) && newData.child('id').val() === $id && (!newData.child('smartCube').exists() || !root.child('users').child($uid).child('smartCubeDeleted').child($id).exists())",
             "id":           { ".validate": "newData.isString() && newData.val().length <= 64" },
@@ -121,6 +122,35 @@
         "gearLog":     { "$id":   { ".validate": "newData.hasChildren(['id', 'gearId']) && newData.child('id').val() === $id" } },
         "letterPairs": { "$pair": { ".validate": "newData.hasChildren(['pair']) && newData.child('pair').val() === $pair" } },
         "kv":          { "$key":  { ".validate": "$key.beginsWith('alglib') || $key === 'xp1Settings' || $key === 'xp1History'" } },
+
+        "statsShare": {
+          ".validate": "auth != null && auth.uid === $uid && auth.token.firebase.sign_in_provider === 'google.com' && newData.hasChild('digest') && (newData.child('stale').val() === true || newData.hasChild('gates'))",
+          "digest": {
+            ".validate": "newData.isString() && newData.val().matches(/^[a-f0-9]{64}$/)"
+          },
+          "stale": {
+            ".validate": "newData.isBoolean() && newData.val() === true"
+          },
+          "gates": {
+            ".validate": "newData.hasChild(newData.parent().child('digest').val())",
+            "$digest": {
+              ".read": "auth == null && $digest === root.child('users').child($uid).child('statsShare').child('digest').val() && !root.child('users').child($uid).child('statsShare').child('stale').exists() && data.exists() && data.child('updatedAt').isNumber() && data.child('updatedAt').val() + 900000 > now",
+              ".validate": "$digest === newData.parent().parent().child('digest').val() && newData.hasChildren(['seq', 'updatedAt'])",
+              "seq": {
+                ".validate": "newData.isNumber() && newData.val() >= 1 && newData.val() % 1 === 0"
+              },
+              "updatedAt": {
+                ".validate": "newData.isNumber() && newData.val() >= 0 && newData.val() <= now"
+              },
+              "$other": {
+                ".validate": false
+              }
+            }
+          },
+          "$other": {
+            ".validate": false
+          }
+        },
 
         "$other": { ".validate": false }
       }

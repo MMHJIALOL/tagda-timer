@@ -29,6 +29,9 @@ import { createSyncQueue } from './sync-queue.js';
 import { mergeInspection, pendingInspection, inspectionCommitted } from './inspection-setting.js';
 import { onAuthChange, getDatabaseHandle, hasPersistedSession, hasPendingRedirect } from './sync-auth.js';
 import { getConfig } from './config.js';
+import { watchStatsSharing, changesSolves } from './stats-share-client.js';
+
+let statsSharing = null;
 
 const statusListeners = new Set();
 let authChecked = !hasPersistedSession() && !hasPendingRedirect(), authUnavailable = false;
@@ -446,6 +449,7 @@ async function rejectAsDeleted(store, id) {
  */
 let _notifyTimer = 0;
 function notifyRemote() {
+  statsSharing?.changed();
   clearTimeout(_notifyTimer);
   _notifyTimer = setTimeout(() => window.dispatchEvent(new CustomEvent('sync:remote')), 150);
 }
@@ -835,9 +839,14 @@ async function start() {
   if (gen !== _generation) return;
   _started = true;
   await outbound.ready();
+  if (gen !== _generation || !_sdk?.auth.currentUser) return;
+  // Sharing is optional: a failure here must never break ordinary sync.
+  try { statsSharing = watchStatsSharing(_sdk, _sdk.auth.currentUser); }
+  catch { console.warn('[sync] could not watch stats sharing'); }
 }
 
 function stop() {
+  statsSharing?.stop(); statsSharing = null;
   detachListeners();
   clearTimeout(_incomingTimer);
   _incomingTimer = 0;
@@ -952,6 +961,7 @@ function handleUser(user, force = false) {
           } catch (error) { error.permanent = true; throw error; }
           await write;
         }
+        if (gen === _generation && changesSolves(entry, _uid)) statsSharing?.changed();
       });
       if (gen !== _generation) return;
       const sdk = await getDatabaseHandle();

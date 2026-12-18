@@ -30,6 +30,7 @@ import { Gear, GearLog, LOG_KINDS, newGear, newLogEntry, gearLabel,
          loadSeeds, filterByCube, markersFor, activeGearId, setActiveGearId } from './gear.js';
 import { buildAccountRow, disposeAccountRow } from './sync-ui.js';
 import { buildDataHealthRow, buildDataHealth, prepareBackup } from './data-health.js';
+import { buildStatsShareRow } from './stats-share-ui.js';
 import { DEFAULT_SPEFFZ_MAP, DEFAULT_BLD, CORNER_STICKER_KEYS, EDGE_STICKER_KEYS,
          frontsFor, faceLabel, pieceAtFacelet, faceletsOfPiece,
          pieceName, samePiece, diagnose } from './bldtrace.js';
@@ -1292,6 +1293,7 @@ export function buildVirtualCubeSettings(app, initialSection = 'view') {
 export function buildSettings(app, searchQuery = '') {
   return (body) => {
     const health = buildDataHealthRow(() => openDataHealth(app));
+    const statsShare = buildStatsShareRow();
     const S = app.settings;
     const set = (k, v) => app.setSetting(k, v);
     const bluetooth = bluetoothCubeRow(app);
@@ -1491,6 +1493,7 @@ export function buildSettings(app, searchQuery = '') {
 
       group(t('Data'),
         health.row,
+        statsShare.row,
         ...(location.hostname === 'tagdatimer.me' || location.hostname === 'localhost' ? [buildVercelImport()] : []),
         el('div', { class: 'row' },
           el('div', { class: 'lbl' }, el('span', { text: t('Backup') }), el('span', { class: 'sub', text: t('every session and solve as JSON') })),
@@ -1590,7 +1593,7 @@ export function buildSettings(app, searchQuery = '') {
       ),
     );
     mountSettingsSearch(body, { query: searchQuery, onQuery: value => { searchQuery = value; } });
-    return () => { bluetooth.dispose(); document.removeEventListener('smart-cube-status-change', syncTimingInput); health.dispose(); disposeAccountRow(); };
+    return () => { bluetooth.dispose(); document.removeEventListener('smart-cube-status-change', syncTimingInput); health.dispose(); statsShare.dispose(); disposeAccountRow(); };
   };
 }
 

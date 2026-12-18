@@ -1,7 +1,8 @@
 // Cloudflare Workers deploy: the repo root is served as static assets, which
 // are not metered. Only /__/auth/* (the Firebase sign-in proxy, see raceapp.js)
-// /replay/* (shared SOTD replays, see DAILY.md §8), /turn (1v1 relay logins)
-// and /rate (1v1 ratings, RATING-PLAN.md) run worker.js;
+// /replay/* (shared SOTD replays, see DAILY.md §8), /turn (1v1 relay logins),
+// /rate (1v1 ratings, RATING-PLAN.md) and /api/v1/stats* (shared statistics,
+// docs/stats-sharing.md) run worker.js;
 // everything else is answered straight from the asset store. Stay on the
 // Workers Free plan: its daily request cap is part of what keeps R2 free.
 {
@@ -12,12 +13,22 @@
   "assets": {
     "directory": ".",
     "binding": "ASSETS",
-    "run_worker_first": ["/__/auth/*", "/replay/*", "/turn", "/rate"],
+    "run_worker_first": ["/__/auth/*", "/replay/*", "/turn", "/rate", "/api/v1/stats", "/api/v1/stats/*"],
     // /algs.html -> /algs, like cleanUrls did on Vercel.
     "html_handling": "auto-trailing-slash",
     // An address with no file gets 404.html, with a 404 status (Vercel does the same on its own).
     "not_found_handling": "404-page"
   },
+  // The statistics API's global state: rate-limit counters and the per-share
+  // out-of-date flag. One object per credential and per share, so a limit is
+  // counted once for the whole deployment instead of once per isolate.
+  // Workers Free allows Durable Objects only with the SQLite backend, hence
+  // new_sqlite_classes; each public read costs two object requests against the
+  // plan's daily request allowance.
+  "durable_objects": { "bindings": [{ "name": "STATS_GUARD", "class_name": "StatsGuard" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["StatsGuard"] }],
+  // Approximate per-source, per-location protection before processing tokens.
+  "ratelimits": [{ "name": "STATS_INGRESS", "namespace_id": "24723901", "simple": { "limit": 120, "period": 60 } }],
   // Never public: no r2.dev, no custom domain. Every read goes through the
   // Worker. Lifecycle rule: delete objects 8 days after upload.
   "r2_buckets": [{ "binding": "REPLAYS", "bucket_name": "tagda-replays" }],
