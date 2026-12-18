@@ -96,7 +96,9 @@ function database(env, path, token, init = {}, query = {}, fetcher = fetch) {
   if (!base) throw new Error('missing database');
   const q = new URLSearchParams(token ? { auth: token, ...query } : query);
   if (env.RTDB_NS) q.set('ns', env.RTDB_NS);
-  return fetcher(`${base}/${path}.json?${q}`, { ...init, headers: { 'content-type': 'application/json', ...init.headers }, redirect: 'error' });
+  // Refuse redirects at the caller via !r.ok without forwarding bearer material.
+  // 'manual' works with this Worker's pinned compatibility date.
+  return fetcher(`${base}/${path}.json?${q}`, { ...init, headers: { 'content-type': 'application/json', ...init.headers }, redirect: 'manual' });
 }
 function denied(r) { return r.status === 401 || r.status === 403; }
 function sharePath(uid) { return `users/${uid}/statsShare`; }

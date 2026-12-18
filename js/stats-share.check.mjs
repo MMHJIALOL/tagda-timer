@@ -96,6 +96,7 @@ test('opt-in publishes hash only, read-only credential returns allowlisted resul
   assert.equal(r.headers.get('access-control-allow-origin'), '*');
   assert.deepEqual((await r.json()).solves, [{ event:'333', createdAt:100, unit:'ms', value:9000, penalty:'+2', result:11000 }]);
   assert.equal(f.calls.at(-1).token, reader);
+  assert.equal(f.calls.at(-1).init.redirect, 'manual');
   assert.equal(f.calls.at(-1).path, `users/${uid}/statsShare/gates/${hash}`);
   assert.equal((await f.req('', 'POST', token)).status, 405);
   assert.equal((await f.req('/share', 'POST', token)).status, 401);
