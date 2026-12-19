@@ -21,6 +21,7 @@
     "test:layout-ui": "node tools/verify-interactive-layout.cjs",
     "test:split-screen": "node tools/verify-split-screen.cjs",
     "test:layout-preservation": "node tools/verify-layout-preservation.cjs",
+    "test:shared-layout": "node tools/verify-shared-layout.cjs",
     "test:solve-search": "node --test js/solve-search.check.mjs",
     "test:stats-session": "node --test js/stats-session.check.mjs",
     "test:averages": "node tools/verify-average-settings.cjs",

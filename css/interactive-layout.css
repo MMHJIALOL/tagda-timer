@@ -33,7 +33,8 @@ body.layout-custom #dock-bottom, body.layout-custom #tile-float-layer { display:
 }
 .layout-content #timer-display {
   max-width: 100%; flex: 0 0 auto; white-space: nowrap;
-  font-size: calc(var(--timer-size) * var(--layout-scale, 1));
+  --clock-fit: calc(100cqw / var(--widget-clock-em, 3));
+  font-size: min(calc(var(--timer-size) * var(--layout-scale, 1)), var(--clock-fit));
 }
 body[data-input="virtual"] .layout-content #timer-display {
   font-size: calc(min(var(--timer-size), 5.5vw) * var(--layout-scale, 1));
@@ -50,7 +51,7 @@ body[data-input="virtual"] .layout-content #timer-display {
 .layout-content #timer-hint { font-size: clamp(10px, 2cqw, 14px); white-space: nowrap; }
 .layout-content #manual-entry { max-width: 100%; flex-shrink: 0; margin-top: 6px; }
 .layout-content #timer-core:has(#manual-entry:not([hidden])) #timer-display {
-  font-size: min(calc(var(--timer-size) * var(--layout-scale, 1)), max(24px, calc((100cqh - 96px) / .95)));
+  font-size: min(calc(var(--timer-size) * var(--layout-scale, 1)), var(--clock-fit), max(24px, calc((100cqh - 96px) / .95)));
 }
 .layout-content #last-row { max-width: 100%; }
 .layout-content #pace-ghost { width: 85%; }
@@ -63,9 +64,13 @@ body[data-input="virtual"] .layout-content #timer-display {
   --scramble-boost: 1;
 }
 .layout-content #scramble-zone > * { flex-shrink: 0; }
-.layout-content #scramble-wrap { max-width: 100%; min-height: 0; }
+.layout-content #scramble-wrap { max-width: 100%; max-height: 100%; min-height: 0; }
 .layout-content .scramble {
-  align-content: safe center; overflow-wrap: anywhere;
+  min-height: 0; overflow: auto; align-content: safe center; overflow-wrap: anywhere;
+}
+/* Reclaim decorative space before reducing the user's notation size. */
+.layout-content .scramble.compact {
+  padding: 0 6px; line-height: 1.32; word-spacing: .12em;
 }
 .layout-content #scramble-tools { opacity: 1; flex: none; }
 @container widget (max-width: 600px) {
@@ -83,6 +88,10 @@ body[data-input="virtual"] .layout-content #timer-display {
   .layout-content .scramble-header { grid-template-columns: 1fr; gap: 2px; }
   .layout-content .scramble-header .scramble-label,
   .layout-content #scramble-tools { grid-column: 1; justify-self: center; }
+}
+@container widget (max-width: 400px) and (max-height: 112px) {
+  .layout-content .scramble-header { min-height: 30px; }
+  .layout-content .scramble-header .scramble-label { display: none; }
 }
 .layout-content #panel-cube {
   position: relative !important; inset: auto !important;

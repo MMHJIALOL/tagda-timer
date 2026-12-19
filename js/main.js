@@ -1519,6 +1519,39 @@ function watchScrambleWidth() {
   document.fonts?.addEventListener?.('loadingdone', refit);
 }
 
+function fitScrambleToLine(node) {
+  if (!node) return;
+  node.style.fontSize = '';
+  node.classList.remove('compact');
+  fitScrambleWidth(node);
+
+  // Grid rows have a saved height. On phones the whole card, including the
+  // controls and preview, is capped to leave room for the centered clock.
+  const phone = isPhone();
+  if ((!phone && !node.closest('.layout-content')) || !node.clientHeight) return;
+  const wrap = node.parentElement;
+  const fits = phone
+    ? () => wrap.scrollHeight <= wrap.parentElement.clientHeight
+    : () => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth;
+  if (fits()) return;
+  if (!phone) {
+    node.classList.add('compact');
+    if (fits()) return;
+  }
+
+  // Wrapping changes the line count in steps. Find the largest readable
+  // size that fits, leaving very long lists scrollable at the minimum.
+  let high = parseFloat(getComputedStyle(node).fontSize);
+  let low = Math.min(12, high);
+  while (high - low > .25) {
+    const mid = (low + high) / 2;
+    node.style.fontSize = mid + 'px';
+    if (fits()) low = mid;
+    else high = mid;
+  }
+  node.style.fontSize = low + 'px';
+}
+
 /**
  * Keep a single-line scramble on a single line.
  *
@@ -1530,9 +1563,7 @@ function watchScrambleWidth() {
  * There is a floor: a 7x7 scramble squeezed onto one line would be unreadable,
  * so anything that would need to shrink past 55% is allowed to wrap instead.
  */
-function fitScrambleToLine(node) {
-  if (!node) return;
-  node.style.fontSize = '';
+function fitScrambleWidth(node) {
   /* A phone sets the scramble at one size in a card and lets it wrap,
      balanced (css/phone.css); squeezing it onto one line there is unreadable.
      Only a very long one (a 7x7, a megaminx) is made smaller, to stay clear of
@@ -1619,6 +1650,17 @@ function fitScrambleHeight(node) {
 /** States during which focus mode keeps everything but the timer off screen. */
 const FOCUS_STATES = new Set(['holding', 'ready', 'inspecting', 'running']);
 
+// A captured widget can be exactly as wide as "0.00". Use the current
+// typeface and suffix instead of reserving space for at least five digits.
+function measureWidgetClock() {
+  if (!document.body.classList.contains('layout-custom')) return;
+  const display = $('#timer-display');
+  const digits = getComputedStyle($('#time-main'));
+  const penalty = getComputedStyle($('#time-penalty'));
+  const width = parseFloat(digits.width) + parseFloat(penalty.width) + parseFloat(penalty.marginLeft);
+  if (width > 0) display.style.setProperty('--widget-clock-em', (width / parseFloat(digits.fontSize)).toFixed(4));
+}
+
 function wireTimer() {
   const display = $('#timer-display');
   const main = $('#time-main');
@@ -1633,13 +1675,18 @@ function wireTimer() {
   // Character count stays constant through most ticks. Resize only when the
   // displayed time gains a digit or a penalty adds to its width.
   const fitDigits = () => {
+    let changed = false;
     for (const [key, value] of [
       ['--clock-chars', main.textContent.trim().length],
       ['--clock-penalty', pen.textContent ? 1 : 0],
     ]) {
-      if (display.style.getPropertyValue(key) !== String(value)) display.style.setProperty(key, value);
+      if (display.style.getPropertyValue(key) === String(value)) continue;
+      display.style.setProperty(key, value);
+      changed = true;
     }
+    if (changed) measureWidgetClock();
   };
+  document.fonts?.addEventListener?.('loadingdone', measureWidgetClock);
   const digitsObserver = new MutationObserver(fitDigits);
   for (const node of [main, pen]) digitsObserver.observe(node, { childList: true, characterData: true, subtree: true });
   fitDigits();
@@ -5855,7 +5902,8 @@ function applyAll(changed) {
   // A bigger preview can push a dragged widget off screen, so re-clamp it —
   // and it also takes more room away from the rail beside it.
   if (changed === 'cubeSize') { cubeDrag?.apply(); measureLayout(); }
-  if (!changed || ['scrambleSize', 'density', 'sidebarWidth', 'panelStyle'].includes(changed)) {
+  if (!changed || ['timerFont', 'timerWeight'].includes(changed)) measureWidgetClock();
+  if (!changed || ['scrambleSize', 'scrambleFont', 'density', 'sidebarWidth', 'panelStyle'].includes(changed)) {
     fitScrambleToLine($('#scramble-text'));
   }
   // Anything that changes how wide the times list is, or how big its type is,
@@ -6962,6 +7010,7 @@ function wireChrome() {
     },
     onLayout: () => {
       applyTiles(app.settings); applyTheme(app.settings);
+      measureWidgetClock();
       remeasureHistory(); fitScrambleToLine($('#scramble-text'));
     },
     notice: message => toast(message),
