@@ -446,6 +446,8 @@
 /* ---------------- times list (left column) ---------------- */
 #panel-times {
   gap: 8px;
+  /* Keep a full solve and one average readable in a 200px tablet rail. */
+  padding-inline: min(var(--pad), max(8px, 50% - 92px));
   /* One width for every average column, shared by the heading and every row, so
      each label sits over its numbers rather than near them. Content-sized
      `auto` could not do that: the heading's letters and a row's "13.66" are
