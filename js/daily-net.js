@@ -85,8 +85,8 @@ export const NOTE_MAX_LEN = 80;
    One room per event per day, at `daily/<dayKey>/<event>/chat`, and behind
    the same gate as the times: readable only once your own result is in.
    An open room would be a way round that gate — "free x-cross on white" is
-   help on somebody else's one attempt, not banter — so the rule is the
-   board's rule, word for word.
+   help on somebody else's one attempt, not banter — so today's result
+   unlocks both the board and the retained chat history for that event.
 
    The rest is in firebase.rules.json and DAILY.md §9; in short:
      m/<pushId>   { uid, name, text, at, photo? }. Google accounts only, today's
@@ -96,10 +96,9 @@ export const NOTE_MAX_LEN = 80;
                   the same update as the message. The rule wants 1.5 s
                   between the two, which is the rate limit.
 
-   Nothing deletes a room at 00:00 IST. The next day the app simply reads a
-   different path, so it is gone from every screen; the stored copy is
-   removed by the first signed-in visitor of a later day (sweepOldChats),
-   and the rules allow that for every day except today.
+   The log combines today's room with the seven preceding days, like replay
+   retention. At 00:00 IST posting moves to the new room; the oldest room
+   drops out of the log and becomes eligible for sweepOldChats.
    --------------------------------------------------------- */
 
 /**
@@ -110,7 +109,10 @@ export const NOTE_MAX_LEN = 80;
  */
 export const CHAT_GAP_MS = 2000;
 
-/** How many past days one sweep clears, in case nobody visited for a while. */
+/** Keep chat for seven days after its SOTD day ends, like shared replays. */
+export const CHAT_KEEP_DAYS = 7;
+
+/** How many expired days one sweep clears, in case nobody visited for a while. */
 export const CHAT_SWEEP_DAYS = 7;
 
 /** What the chat looks like before there is anything to read. */
@@ -213,6 +215,7 @@ export class DailyTransport extends EventTarget {
 
   /** Called by the controller whenever the signed-in user changes. */
   setUser(user) {
+    const changed = this.snap.uid !== (user?.uid || null);
     this.snap.uid = user?.uid || null;
     this.snap.signedIn = !!user;
     this.snap.displayName = user?.displayName || user?.email || null;
@@ -220,7 +223,8 @@ export class DailyTransport extends EventTarget {
     this._checkAdmin(user);
     this._watchBan();
     this._watchRemoved();
-    this._emit();
+    if (changed) this.relock();
+    else this._emit();
   }
 
   /**
@@ -644,7 +648,7 @@ export class DailyTransport extends EventTarget {
 
   /** Report a message in the watched room (moderation.js): 'sent' or 'already'. */
   reportChat(m) {
-    const { dayKey, event } = this.target();
+    const { dayKey, event } = m.dayKey && m.event ? m : this.target();
     return sendReport(this._sdk, { kind: 'chat', path: `daily/${dayKey}/${event}/chat/m/${m.id}`, text: m.text });
   }
 
@@ -777,8 +781,8 @@ export class DailyTransport extends EventTarget {
   /* ---------------- the day's chat ---------------- */
 
   /**
-   * Start reading the watched room: the newest CHAT_HISTORY messages, as a
-   * query so that a busy day ships only what changed inside that tail.
+   * Read the newest CHAT_HISTORY messages per retained day, oldest day first.
+   * Each message carries its original room for deletion and reporting.
    *
    * A refusal is `off`, not an error to show anybody: it is what a
    * deployment whose rules predate the chat answers, and the window simply
@@ -793,29 +797,50 @@ export class DailyTransport extends EventTarget {
     const key = `${dayKey}|${event}`;
     const S = this._sdk;
     if (this.chat.key !== key) this.chat = { key, state: 'loading', messages: [] };
-    const q = S.query(this._ref(`daily/${dayKey}/${event}/chat/m`), S.limitToLast(CHAT_HISTORY));
-    this._chatUnsub = S.onValue(q, (snap) => {
-      if (this.chat.key !== key) return;
-      const messages = [];
-      // forEach walks in the query's (push id, so time) order; a callback
-      // that returned push()'s length would stop it after the first.
-      snap.forEach((child) => { messages.push({ id: child.key, ...child.val() }); });
-      this.chat = { key, state: 'live', messages };
+    const days = [dayKey, ...pastDayKeys(dayKey, CHAT_KEEP_DAYS)].reverse();
+    const rooms = new Map();
+    const unsubs = [];
+    const stop = () => unsubs.forEach(unsub => unsub());
+    this._chatUnsub = stop;
+    const publish = () => {
+      if (!rooms.has(dayKey)) return;
+      this.chat = { key, state: 'live', messages: days.flatMap(day => rooms.get(day) || []) };
       this._emitChat();
-    }, (err) => {
-      if (this.chat.key !== key) return;
-      // An errored listener has detached; nothing more will arrive on it.
-      this._chatUnsub = null;
-      console.warn('[daily] chat read refused', err?.code || err);
-      this.chat = { key, state: 'off', messages: [] };
-      this._emitChat();
-      if (this._chatRetried !== key) {
-        this._chatRetried = key;
-        this._chatRetry = setTimeout(() => {
-          if (this.chat.key === key && this._dayKey === dayKey && this.snap.event === event) this._watchChat();
-        }, 3000);
+    };
+    for (const day of days) {
+      const q = S.query(this._ref(`daily/${day}/${event}/chat/m`), S.limitToLast(CHAT_HISTORY));
+      const unsub = S.onValue(q, (snap) => {
+        if (this._chatUnsub !== stop) return;
+        const messages = [];
+        snap.forEach(child => { messages.push({ ...child.val(), id: child.key, dayKey: day, event }); });
+        rooms.set(day, messages);
+        publish();
+      }, (err) => {
+        if (this._chatUnsub !== stop) return;
+        if (day !== dayKey) {
+          // Older rules may refuse some historical rooms. Keep today's chat usable.
+          rooms.delete(day);
+          publish();
+          return;
+        }
+        this._chatUnsub = null;
+        stop();
+        console.warn('[daily] chat read refused', err?.code || err);
+        this.chat = { key, state: 'off', messages: [] };
+        this._emitChat();
+        if (this._chatRetried !== key) {
+          this._chatRetried = key;
+          this._chatRetry = setTimeout(() => {
+            if (this.chat.key === key && this._dayKey === dayKey && this.snap.event === event) this._watchChat();
+          }, 3000);
+        }
+      });
+      if (this._chatUnsub !== stop) {
+        unsub();
+        break;
       }
-    });
+      unsubs.push(unsub);
+    }
     this._emitChat();
   }
 
@@ -859,7 +884,7 @@ export class DailyTransport extends EventTarget {
 
   /** Take a message down: your own, or anybody's for an admin. The rules decide which. */
   async deleteChat(id, m = null) {
-    const { dayKey, event } = this.target();
+    const { dayKey, event } = m?.dayKey && m?.event ? m : this.target();
     if (!dayKey || !event || !id) return;
     const path = `daily/${dayKey}/${event}/chat/m/${id}`;
     // Somebody else's (an admin's delete): logged, with what it said (ADMIN.md §19).
@@ -872,12 +897,11 @@ export class DailyTransport extends EventTarget {
   }
 
   /**
-   * Remove the stored rooms of the last few days, every event at once.
+   * Remove expired rooms, every event at once.
    *
    * Blind: one update per day, nulls only, nothing read first. Deleting a
-   * room that is not there costs nothing and is allowed, and the rules allow
-   * it for every day but today, so a clock that is a little off can only
-   * ever fail to clean, never clean today. Yesterday goes first, alone: if
+   * room that is not there costs nothing and is allowed. The rules protect
+   * the seven days of history even from old clients. The first expired day goes first: if
    * that is refused, these rules predate the chat and the rest would be
    * refused too.
    */
@@ -885,18 +909,18 @@ export class DailyTransport extends EventTarget {
     if (!this._dayKey || !this.snap.uid || !events?.length) return false;
     const S = this._sdk;
     const paths = Object.fromEntries(events.map(e => [`${e}/chat`, null]));
-    const [first, ...rest] = pastDayKeys(this._dayKey, CHAT_SWEEP_DAYS);
+    const [first, ...rest] = pastDayKeys(this._dayKey, CHAT_KEEP_DAYS + CHAT_SWEEP_DAYS).slice(CHAT_KEEP_DAYS);
     try { await S.update(this._ref(`daily/${first}`), paths); }
     catch (err) {
       console.warn('[daily] chat sweep refused', err?.code || err);
       return false;
     }
     await Promise.allSettled(rest.map(k => S.update(this._ref(`daily/${k}`), paths)));
-    /* The replay counts of the same days, bar yesterday's, whose replays can
-       still be shared. One blind update; refused on rules from before them. */
-    if (rest.length) {
+    /* Replay counts have their own shorter lifetime: keep today and yesterday. */
+    const replayDays = pastDayKeys(this._dayKey, CHAT_SWEEP_DAYS).slice(1);
+    if (replayDays.length) {
       // The root: ref(db, '') is refused as an empty path.
-      S.update(S.ref(S.db), Object.fromEntries(rest.map(k => [`replayDay/${k}`, null])))
+      S.update(S.ref(S.db), Object.fromEntries(replayDays.map(k => [`replayDay/${k}`, null])))
         .catch(err => console.warn('[daily] replay count sweep refused', err?.code || err));
     }
     return true;

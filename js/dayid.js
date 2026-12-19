@@ -79,8 +79,8 @@ export function dayKeyFromServerMs(serverMs) {
 }
 
 /**
- * The keys of the `n` days before `dayKey`, newest first: the ones the chat
- * sweep clears. Every IST day is exactly 86400000 ms (no DST), so stepping
+ * The keys of the `n` days before `dayKey`, newest first, for chat history
+ * and cleanup. Every IST day is exactly 86400000 ms (no DST), so stepping
  * the key is exact.
  */
 export function pastDayKeys(dayKey, n) {

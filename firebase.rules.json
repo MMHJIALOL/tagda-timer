@@ -451,8 +451,8 @@
           },
 
           "chat": {
-            ".read": "auth != null && (root.child('daily/' + $dayStart + '/' + $event + '/results/' + auth.uid).exists() || (((auth.token.firebase.sign_in_provider === 'google.com' && root.child('admins/' + auth.uid).val() === true) || (auth.token.firebase.sign_in_provider === 'google.com' && root.child('mods/' + auth.uid + '/can').isString() && root.child('mods/' + auth.uid + '/can').val().matches(/^(.*,)?chat(,.*)?$/)) || (auth.token.firebase.sign_in_provider === 'google.com' && root.child('mods/' + auth.uid + '/can').isString() && root.child('mods/' + auth.uid + '/can').val().matches(/^(.*,)?reports(,.*)?$/)))))",
-            ".write": "auth != null && !newData.exists() && $dayStart !== '' + (now - ((now + 19800000) % 86400000))",
+            ".read": "auth != null && $dayStart >= '' + (now - ((now + 19800000) % 86400000) - 604800000) && $dayStart <= '' + (now - ((now + 19800000) % 86400000)) && (root.child('daily/' + (now - ((now + 19800000) % 86400000)) + '/' + $event + '/results/' + auth.uid).exists() || (((auth.token.firebase.sign_in_provider === 'google.com' && root.child('admins/' + auth.uid).val() === true) || (auth.token.firebase.sign_in_provider === 'google.com' && root.child('mods/' + auth.uid + '/can').isString() && root.child('mods/' + auth.uid + '/can').val().matches(/^(.*,)?chat(,.*)?$/)) || (auth.token.firebase.sign_in_provider === 'google.com' && root.child('mods/' + auth.uid + '/can').isString() && root.child('mods/' + auth.uid + '/can').val().matches(/^(.*,)?reports(,.*)?$/)))))",
+            ".write": "auth != null && !newData.exists() && ($dayStart < '' + (now - ((now + 19800000) % 86400000) - 604800000) || $dayStart > '' + (now - ((now + 19800000) % 86400000)))",
 
             "m": {
               ".indexOn": ["uid"],
