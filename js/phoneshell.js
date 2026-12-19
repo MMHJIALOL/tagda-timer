@@ -1,3 +1,4 @@
+import { pickerGroups, pinButton } from './session-picker.js';
 import { t, lang } from './i18n.js';
 /* ===========================================================
    Tagda Timer — the phone shell
@@ -392,6 +393,7 @@ function lastAct(act) {
    ========================================================= */
 
 function openEventSheet() {
+  const expanded = new Set();
   let sheet = null;
   const content = () => {
     const evGrid = el('div', { class: 'ph-ev-grid', role: 'group', 'aria-label': t('Event') },
@@ -416,22 +418,30 @@ function openEventSheet() {
     ], () => sheet);
     const counts = A.sessionCounts || new Map();
     const sessions = sheetRows([
-      ...A.sessions.map((s) => {
+      { label: t('Start Competition Mode'), accent: true, onSelect: () => A.openCompetition() },
+      { label: t('Competition history'), chevron: true, onSelect: () => A.competitionHistory() },
+      { label: t('New session'), accent: true, keep: true, onSelect: async () => { await A.newSession(); refresh(); } },
+      { label: t('Manage sessions'), chevron: true, onSelect: () => X.openPanel('Sessions', 'buildSessions') },
+    ], () => sheet);
+    const groups = pickerGroups(A, expanded, refresh, 'sheet-label').flatMap(({ heading, rows, pinned }) => {
+      const list = sheetRows(rows.map(s => {
         const on = s.id === A.session.id;
         const n = on ? A.solves.length : (counts.get(s.id) || 0);
         const moves = !!eventOf(s.event).fmc;
         const ao = on ? { ao12: summarize(resultsFor(A.solves, moves)).ao12, moves } : otherAo12(s.id, n, refresh);
         const sub = t(n === 1 ? '{n} solve' : '{n} solves', { n })
           + (ao?.ao12 != null ? ` · ao12 ${fmtResult(ao.ao12, ao.moves)}` : '');
-        return { label: s.name, sub, check: on, keep: true,
+        return { label: s.name, sub: (pinned ? (EVENTS[s.event]?.short || '') + ' · ' : '') + sub, check: on, keep: true,
           onSelect: async () => { if (!on) { await A.switchSession(s.id); refresh(); } } };
-      }),
-      { label: t('New session'), accent: true, keep: true, onSelect: async () => { await A.newSession(); refresh(); } },
-      { label: t('Manage sessions'), chevron: true, onSelect: () => X.openPanel('Sessions', 'buildSessions') },
-      { label: t('Start Competition Mode'), accent: true, onSelect: () => A.openCompetition() },
-      { label: t('Competition history'), chevron: true, onSelect: () => A.competitionHistory() },
-    ], () => sheet);
-    return [evGrid, settingsRows, el('h3', { class: 'sheet-label', text: t('Sessions') }), sessions];
+      }), () => sheet);
+      [...list.children].forEach((btn, i) => {
+        const row = el('div', { class: 'session-option' });
+        btn.replaceWith(row);
+        row.append(btn, pinButton(A, rows[i]));
+      });
+      return [heading, list];
+    });
+    return [evGrid, settingsRows, el('h3', { class: 'sheet-label', text: t('Sessions') }), sessions, ...groups];
   };
   const refresh = () => { if (sheet && !sheet.closed) sheet.setContent(content()); render(); };
   sheet = openSheet({ title: t('Event'), done: true, className: 'ph-ev-sheet', content: content() });

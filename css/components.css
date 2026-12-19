@@ -5281,3 +5281,47 @@ body:not(.ph, .layout-custom, .zen, .sotd, .fmc, [data-input="virtual"], [data-i
   .ph-swipe, .ph-sw-dir { transition: none !important; }
 }
 [data-motion="off"] :is(.ph-swipe, .ph-sw-dir) { transition: none !important; }
+
+.sess-list .st-t { overflow-wrap: anywhere; }
+.session-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: flex-end; }
+.session-actions .session-pin { margin-right: auto; }
+.session-toggle {
+  display: flex; align-items: center; gap: 8px; min-height: 32px;
+  width: 100%; cursor: pointer; color: var(--text-dim);
+}
+.session-toggle:is(:hover, :focus-visible) { color: var(--accent-text); }
+.session-toggle .session-total { letter-spacing: normal; font-weight: 500; color: var(--text-faint); }
+.session-chevron {
+  width: 8px; height: 8px; border: solid currentColor; border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg); margin: 0 12px 4px auto;
+}
+.session-toggle[aria-expanded="true"] .session-chevron { transform: rotate(225deg); margin-bottom: -4px; }
+.session-option { display: flex; align-items: center; gap: 4px; }
+.session-option > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sheet-rows .session-option + .session-option { border-top: 1px solid var(--border); }
+.session-pin {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border-radius: 9px; color: var(--text-faint);
+}
+.session-pin svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.7; fill: none; stroke-linejoin: round; }
+.session-pin[aria-pressed="true"] { color: var(--accent); }
+.session-pin[aria-pressed="true"] svg { fill: currentColor; }
+.session-pin:hover, .session-pin:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.sheet-rows .session-pin { width: 46px; height: 46px; margin-right: 4px; }
+.event-session {
+  margin: auto; padding: 22px; width: min(410px, 94vw); max-height: 85dvh;
+  border: 1px solid var(--border); border-radius: 20px; background: var(--surface-2);
+  color: var(--text); box-shadow: 0 20px 70px #0005; overflow-y: auto;
+}
+.event-session::backdrop { background: #0007; backdrop-filter: blur(4px); }
+.event-session h2 { font-size: 1.25rem; }
+.event-session p, .event-session small { color: var(--text-dim); font-size: .85rem; line-height: 1.45; }
+.event-session p { margin: 5px 0 16px; }
+.event-session h3 { margin: 20px 0 8px; font-size: .86rem; }
+.event-session button {
+  width: 100%; display: grid; gap: 4px; padding: 12px 14px; text-align: left;
+  border: 1px solid var(--border); border-radius: 12px; margin-top: 8px;
+  background: var(--surface); color: var(--text); overflow-wrap: anywhere;
+}
+.event-session button:last-child { background: transparent; border-color: transparent; text-align: center; color: var(--text-dim); }
+.event-session button:is(:hover, :focus-visible) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }

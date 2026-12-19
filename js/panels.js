@@ -1,3 +1,4 @@
+import { sessionGroups, pinButton } from './session-picker.js';
 import { COLOR_PUZZLES, validColor, puzzleColorPreview } from './puzzle-colors.js';
 import { buildSettingsPresets } from './settings-presets-ui.js';
 import { buildVercelImport } from './vercel-import.js';
@@ -3459,10 +3460,12 @@ export function buildSessions(app) {
   /* Order is the session's own `order` field, which Sessions.all() sorts by and
      sync carries, so the top-bar list and a second device follow on their own.
      Every session is renumbered 0..n-1 and only the ones that moved are saved. */
-  const move = async (from, to) => {
-    if (to < 0 || to >= app.sessions.length || to === from) return;
-    const [s] = app.sessions.splice(from, 1);
-    app.sessions.splice(to, 0, s);
+  const move = async (group, from, to) => {
+    if (to < 0 || to >= group.length || to === from) return;
+    const slots = group.map(s => app.sessions.indexOf(s));
+    const [s] = group.splice(from, 1);
+    group.splice(to, 0, s);
+    slots.forEach((slot, i) => { app.sessions[slot] = group[i]; });
     await Promise.all(app.sessions.map((x, i) => {
       if (x.order === i) return null;
       x.order = i;
@@ -3474,7 +3477,7 @@ export function buildSessions(app) {
   /* Pointer events rather than HTML5 drag and drop, which does nothing on a
      touch screen. The row follows the finger; where it is let go decides the
      slot, by the midpoints of the other rows. */
-  const dragFrom = (grip, r, list, from) => {
+  const dragFrom = (grip, r, list, group, from) => {
     grip.addEventListener('click', (e) => e.stopPropagation());
     grip.addEventListener('pointerdown', (e) => {
       e.preventDefault();
@@ -3500,7 +3503,7 @@ export function buildSessions(app) {
         grip.removeEventListener('pointercancel', end);
         r.style.transform = '';
         rows.forEach(x => x.classList.remove('dragging', 'drop-above', 'drop-below'));
-        if (ev.type === 'pointerup') move(from, to);
+        if (ev.type === 'pointerup') move(group, from, to);
       };
       grip.addEventListener('pointermove', moveTo);
       grip.addEventListener('pointerup', end);
@@ -3509,52 +3512,53 @@ export function buildSessions(app) {
   };
 
   return (body) => {
-    const list = el('div', { class: 'solve-table sess-list' });
-    app.sessions.forEach((s, i) => {
-      const count = app.sessionCounts.get(s.id) || 0;
-      const grip = el('button', { class: 'sess-grip', type: 'button', title: t('Drag to reorder'), 'aria-label': t('Drag to reorder'),
-        html: '<svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="1.5"/><circle cx="15" cy="7" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="17" r="1.5"/><circle cx="15" cy="17" r="1.5"/></svg>' });
-      const step = (d, label, path) => el('button', {
-        class: 'ghost-btn sm sess-step', type: 'button', title: label, 'aria-label': label,
-        disabled: i + d < 0 || i + d >= app.sessions.length,
-        html: `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`,
-        onclick: (e) => { e.stopPropagation(); move(i, i + d); },
+    body.append(el('button', { class: 'btn primary full', text: t('+ New session'), onclick: () => { app.newSession(); closeDrawer(); } }));
+    for (const { title, rows } of sessionGroups(app)) {
+      const list = el('div', { class: 'solve-table sess-list' });
+      rows.forEach((s, i) => {
+        const count = app.sessionCounts.get(s.id) || 0;
+        const grip = el('button', { class: 'sess-grip', type: 'button', title: t('Drag to reorder'), 'aria-label': t('Drag to reorder'),
+          html: '<svg viewBox="0 0 24 24"><circle cx="9" cy="7" r="1.5"/><circle cx="15" cy="7" r="1.5"/><circle cx="9" cy="12" r="1.5"/><circle cx="15" cy="12" r="1.5"/><circle cx="9" cy="17" r="1.5"/><circle cx="15" cy="17" r="1.5"/></svg>' });
+        const step = (d, label, path) => el('button', {
+          class: 'ghost-btn sm sess-step', type: 'button', title: label, 'aria-label': label,
+          disabled: i + d < 0 || i + d >= rows.length,
+          html: `<svg viewBox="0 0 24 24"><path d="${path}"/></svg>`,
+          onclick: (e) => { e.stopPropagation(); move(rows, i, i + d); },
+        });
+        const r = el('div', { class: `st-row ${s.id === app.settings.sessionId ? 'pb' : ''}`, style: { gridTemplateColumns: 'auto minmax(0, 1fr) auto' } },
+          grip,
+          el('span', { class: 'st-t', style: { fontFamily: 'var(--font-ui)', fontWeight: '600' }, text: s.name }),
+          el('span', { class: 'st-d', text: t('{event} · {n} solves', { event: EVENTS[s.event]?.short || s.event, n: count }) }),
+          el('span', { class: 'session-actions' },
+            pinButton(app, s),
+            step(-1, t('Move up'), 'M6 15l6-6 6 6'),
+            step(1, t('Move down'), 'M6 9l6 6 6-6'),
+            el('button', {
+              class: 'ghost-btn sm', text: 'rename',
+              onclick: (e) => {
+                e.stopPropagation();
+                const name = prompt('Session name', s.name);
+                if (name) { s.name = name; app.saveSession(s); openDrawer('Sessions', buildSessions(app)); }
+              },
+            }),
+            el('button', {
+              class: 'ghost-btn sm danger', text: 'delete',
+              onclick: async (e) => {
+                e.stopPropagation();
+                if (app.sessions.length < 2) { toast('Keep at least one session', { kind: 'bad' }); return; }
+                if (!await confirmToast(`Delete "${s.name}" and its ${count} solves?`, 'delete')) return;
+                await app.deleteSession(s.id);
+                openDrawer('Sessions', buildSessions(app));
+              },
+            }),
+          ),
+        );
+        r.addEventListener('click', () => { app.switchSession(s.id); closeDrawer(); });
+        dragFrom(grip, r, list, rows, i);
+        list.append(r);
       });
-      const r = el('div', { class: `st-row ${s.id === app.settings.sessionId ? 'pb' : ''}`, style: { gridTemplateColumns: 'auto 1fr auto auto' } },
-        grip,
-        el('span', { class: 'st-t', style: { fontFamily: 'var(--font-ui)', fontWeight: '600' }, text: s.name }),
-        el('span', { class: 'st-d', text: t('{event} · {n} solves', { event: EVENTS[s.event]?.short || s.event, n: count }) }),
-        el('span', { style: { display: 'flex', gap: '4px' } },
-          step(-1, t('Move up'), 'M6 15l6-6 6 6'),
-          step(1, t('Move down'), 'M6 9l6 6 6-6'),
-          el('button', {
-            class: 'ghost-btn sm', text: 'rename',
-            onclick: (e) => {
-              e.stopPropagation();
-              const name = prompt('Session name', s.name);
-              if (name) { s.name = name; app.saveSession(s); openDrawer('Sessions', buildSessions(app)); }
-            },
-          }),
-          el('button', {
-            class: 'ghost-btn sm danger', text: 'delete',
-            onclick: async (e) => {
-              e.stopPropagation();
-              if (app.sessions.length < 2) { toast('Keep at least one session', { kind: 'bad' }); return; }
-              if (!await confirmToast(`Delete "${s.name}" and its ${count} solves?`, 'delete')) return;
-              await app.deleteSession(s.id);
-              openDrawer('Sessions', buildSessions(app));
-            },
-          }),
-        ),
-      );
-      r.addEventListener('click', () => { app.switchSession(s.id); closeDrawer(); });
-      dragFrom(grip, r, list, i);
-      list.append(r);
-    });
-    body.append(
-      el('button', { class: 'btn primary full', text: t('+ New session'), onclick: () => { app.newSession(); closeDrawer(); } }),
-      list,
-    );
+      body.append(el('h3', { class: 'pop-title', text: title }), list);
+    }
   };
 }
 
@@ -3682,7 +3686,7 @@ export function buildRace(app) {
               el('button', { class: 'btn', text: t('Cancel'), onclick: () => ctl.cancelMatch() })];
           } else if (state === 'other') {
             action = [el('button', { class: 'btn primary', text: t('Switch to 3x3'),
-              onclick: async () => { await app.setEvent(MATCH_EVENT); render(); } })];
+              onclick: async () => { await app.requestEvent(MATCH_EVENT); render(); } })];
           } else if (state !== 'joining' && state !== 'off') {
             action = [find(state === 'none' ? t('Try again') : t('Find an opponent'))];
           }
@@ -3886,7 +3890,7 @@ export function buildDaily(app) {
                    opening it on the event picked here means moving the timer
                    there too — otherwise the window would follow the timer
                    straight back to whatever it was on. */
-                if (app.settings.event !== ctl.eventId) await app.setEvent(ctl.eventId);
+                if (app.settings.event !== ctl.eventId && !await app.requestEvent(ctl.eventId)) return;
                 closeDrawer(); $('#btn-daily').click();
               },
             }),
