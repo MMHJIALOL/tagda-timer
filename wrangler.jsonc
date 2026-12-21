@@ -10,6 +10,13 @@
   "name": "tagda-timer",
   "compatibility_date": "2026-09-26",
   "main": "worker.js",
+  // Workers Builds runs "npx wrangler preview" on non-main branches.
+  // Assets and migrations stay at the top level. Keep production secrets,
+  // database settings and the replay bucket out of branch deployments.
+  "previews": {
+    "durable_objects": { "bindings": [{ "name": "STATS_GUARD", "class_name": "StatsGuard" }] },
+    "ratelimits": [{ "name": "STATS_INGRESS", "namespace_id": "24723902", "simple": { "limit": 120, "period": 60 } }]
+  },
   "assets": {
     "directory": ".",
     "binding": "ASSETS",

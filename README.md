@@ -1008,6 +1008,17 @@ deploys it through Cloudflare's Git integration, or by hand:
 npx wrangler deploy
 ```
 
+For pull requests, enable **Builds for Preview branches** in the Worker's
+**Settings → Builds → Previews Base** and set **Preview command** to
+`npx wrangler preview`. Keep `npx wrangler deploy` on `main`. The older
+`npx wrangler versions upload` targets the production Worker's version history.
+Push a new commit to test a command change because a retry reuses the old command.
+
+The `previews` block in `wrangler.jsonc` gives the timer the branch's assets and
+separate stats guard state. The Worker has no production replay bucket, Firebase
+credentials or TURN secrets in previews. Use test resources for those features.
+The browser app still uses its usual Firebase configuration.
+
 `_headers` sets the caching that matters: `vendor/` and the fonts are cached for a year,
 `sw.js` is never cached, and `js/`, `css/` and `index.html` are revalidated on every load, so a
 deploy can never leave a visitor with half the old app and half the new one. `.assetsignore`
