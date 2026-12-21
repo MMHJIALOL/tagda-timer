@@ -52,7 +52,7 @@ export function popover(anchor, items, { columns = 1, minWidth } = {}) {
       closePopover();
       it.onSelect?.();
     });
-    body.append(btn);
+    body.append(it.pin ? el('div', { class: 'session-option' }, btn, it.pin) : btn);
   }
   if (columns > 1) pop.append(body);
 

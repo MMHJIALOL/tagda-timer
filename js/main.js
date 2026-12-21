@@ -1,3 +1,4 @@
+import { pickerGroups, selectSession, pinButton, chooseEventSession } from './session-picker.js';
 import { restorePreset } from './settings-presets.js';
 import { t, translateDOM } from './i18n.js';
 /* ===========================================================
@@ -631,8 +632,7 @@ async function init() {
     app.sessions = [s];
     app.settings.sessionId = s.id;
   }
-  app.session = app.sessions.find(s => s.id === app.settings.sessionId) || app.sessions[0];
-  app.settings.sessionId = app.session.id;
+  selectSession(app, app.sessions.find(s => s.id === app.settings.sessionId) || app.sessions[0]);
   if (app.session.event) app.settings.event = app.session.event;
 
   /* The algorithm library's "Train these cases" lands here. It is applied
@@ -4383,12 +4383,18 @@ app.switchSession = async (id, { keepVirtual = false } = {}) => {
     app.settings.inputMode = 'timer';
   }
   if (wasVirtual || s.virtual) timer?.reset();
-  app.session = s;
-  app.settings.sessionId = id;
+  selectSession(app, s);
   if (s.event) { app.settings.event = s.event; syncEventConfig(); }
   if (wasVirtual || s.virtual || document.body.dataset.input !== inputMode()) applyInputMode(false);
   if (!await loadSessionSolves(s)) return;
-  const saved = persist({ immediate: wasVirtual || !!s.virtual });
+  if (changedEvent) {
+    timer.reset();
+    app.scrambleHistory = [];
+    const ev = eventOf(s.event);
+    cube.configure(ev.puzzle, modeOf(app.settings.mode).view || app.settings.cubeView);
+    if (dailyCtl()?.engaged) dailyCtl().setEvent(s.event);
+  }
+  const saved = persist({ immediate: true });
   // Two relay sessions are the same event and different puzzle lists, so the
   // event alone does not settle whether the scramble has to be thrown away.
   refreshQueue(); nextScramble({ clear: changedEvent || wasRelay || relayOn() });
@@ -4398,20 +4404,23 @@ app.switchSession = async (id, { keepVirtual = false } = {}) => {
   if (app.session.id === id) toast(t('Switched to {name}', { name: s.name }));
 };
 
-app.newSession = async () => {
-  const virtual = virtualLive();
-  const n = app.sessions.filter(s => s.event === app.settings.event && !!s.virtual === virtual).length + 1;
-  const short = eventOf(app.settings.event).short;
+app.toggleSessionPin = id => {
+  const pins = new Set(app.settings.pinnedSessions);
+  if (!pins.delete(id)) pins.add(id);
+  app.settings.pinnedSessions = app.sessions.filter(s => pins.has(s.id)).map(s => s.id);
+  persist({ immediate: true });
+};
+
+app.newSession = async (event = app.settings.event, virtual = virtualLive()) => {
+  const prefix = (virtual ? 'Virtual · ' : '') + eventOf(event).short;
+  const names = new Set(app.sessions.map(s => s.name));
+  let n = app.sessions.filter(s => s.event === event && !!s.virtual === virtual).length + 1;
+  while (names.has(prefix + ' · ' + n)) n++;
   const s = {
-    id: uid(),
-    name: virtual ? `Virtual · ${short} · ${n}` : `${short} · ${n}`,
-    event: app.settings.event,
-    createdAt: Date.now(),
-    order: app.sessions.length,
-    /* A new session started while a relay is on races the same list — "new
-       session" is for a fresh set of averages, not a different relay. */
-    ...(relayList() ? { relay: [...relayList()] } : {}),
+    id: uid(), name: prefix + ' · ' + n, event,
+    createdAt: Date.now(), order: app.sessions.length,
     ...(virtual ? { virtual: true } : {}),
+    ...(eventOf(event).relay && relayList() ? { relay: [...relayList()] } : {}),
   };
   await Sessions.put(s);
   app.sessions.push(s);
@@ -4521,8 +4530,7 @@ function restoreFromRace() {
     || app.sessions.find(x => !x.race);
   app.settings.raceReturnSession = null;
   if (!target || target.id === app.session.id) return;
-  app.session = target;
-  app.settings.sessionId = target.id;
+  selectSession(app, target);
   if (target.event) app.settings.event = target.event;
 }
 
@@ -4559,6 +4567,7 @@ app.deleteSession = async (id) => {
   await Solves.clearSession(id);
   await Sessions.del(id);
   if (sets.length) { await app.competitionRefresh(); await (await import('./competition-replay.js')).cleanupCompetitionMedia(); }
+  if (app.settings.pinnedSessions?.includes(id)) app.toggleSessionPin(id);
   app.sessions = app.sessions.filter(s => s.id !== id);
   app.sessionCounts.delete(id);
   if (app.session.id === id) await app.switchSession(app.sessions[0].id);
@@ -4944,8 +4953,7 @@ async function syncVirtualSession() {
   // Assigned before the first await, so a race or daily attempt that switches
   // session straight after this remembers the right one to come back to.
   const s = sessionFor(ev, want);
-  app.session = s;
-  app.settings.sessionId = s.id;
+  selectSession(app, s);
   void persist({ immediate: true });
   return loadSessionSolves(s);
 }
@@ -5793,7 +5801,7 @@ app.persist = persist;
    app looks; and re-entering a Spotify client ID to undo a colour change would
    be a nasty surprise. Nothing in the database is touched either way. */
 const RESET_KEEPS = [
-  'event', 'mode', 'sessionId', 'returnSessionId', 'allowedCases', 'multiCount',
+  'event', 'mode', 'sessionId', 'pinnedSessions', 'recentSessionIds', 'returnSessionId', 'allowedCases', 'multiCount',
   // The reset is a new inspection choice, newer than even a device whose
   // clock was ahead of ours when its last choice synced.
   'inspectionUpdatedAt',
@@ -6022,6 +6030,22 @@ const openRelayBuilder = () => openPanel('Relay', 'buildRelay', {}, app);
 app.openRelayBuilder = openRelayBuilder;
 
 async function setEvent(id) {
+  if (id === app.settings.event) return true;
+  if (!eventOf(id).relay) {
+    if (document.querySelector('.event-session[open]')) return false;
+    const virtual = app.settings.inputMode === 'virtual' && !!virtualSize(id);
+    const current = app.session.id;
+    const choice = await chooseEventSession(app, id, virtual);
+    if (!choice || current !== app.session.id) return false;
+    if (choice === 'new') await app.newSession(id, virtual);
+    else if (choice !== 'continue') await app.switchSession(choice.id);
+    if (choice !== 'continue') return app.settings.event === id;
+  }
+  await applyEvent(id);
+  return app.settings.event === id;
+}
+
+async function applyEvent(id) {
   smartCube?.interrupt('Event changed');
   if (competitionTiming()) await leaveCompetition();
   /* Relay is not an event you can simply switch to: it is a relay, and a
@@ -6156,8 +6180,7 @@ async function applyTrainerHandoff() {
     const s = await trainingSession(modeId, event);
     // Same as setMode: picking Random state afterwards puts you back here.
     if (app.session && s.id !== app.session.id && !isTrainerSession(app.session)) app.settings.returnSessionId = app.session.id;
-    app.session = s;
-    app.settings.sessionId = s.id;
+    selectSession(app, s);
   }
   app.settings.mode = modeId;
 
@@ -6175,7 +6198,8 @@ async function applyTrainerHandoff() {
     : t('{mode} — all {n} cases', { mode: mode.name, n: set.length }), { kind: 'good' });
 }
 
-app.setEvent = setEvent;
+app.setEvent = applyEvent;
+app.requestEvent = setEvent;
 app.setMode = setMode;
 
 app.reload = async () => {
@@ -6453,7 +6477,7 @@ const isTyping = () => {
   // whole keyboard — spacebar included — goes dead.
   return editable && a.offsetParent !== null;
 };
-const modalOpen = () => !!app.layoutEditor?.editing || !!$('.sotd-intro') || competitionOpen() || drawerOpen() || paletteOpen() || popoverOpen() || shareOpen() || reconOpen() || xp1Open() || announcementModal() || replayOpen();
+const modalOpen = () => !!app.layoutEditor?.editing || !!$('.event-session[open], .sotd-intro') || competitionOpen() || drawerOpen() || paletteOpen() || popoverOpen() || shareOpen() || reconOpen() || xp1Open() || announcementModal() || replayOpen();
 
 /* Swipe the scramble on a touch screen, the way csTimer does: left for the
    next one, right for the one before. Only on #scramble-zone, which is outside
@@ -6820,28 +6844,37 @@ function wireChrome() {
     popover(e.currentTarget, [{ title: t('Scramble mode') }, ...list]);
   });
 
-  $('#btn-session').addEventListener('click', (e) => {
-    const list = app.sessions.map(s => ({
-      label: s.name,
-      badge: String(app.sessionCounts.get(s.id) || 0),
-      on: s.id === app.session.id,
-      onSelect: () => app.switchSession(s.id),
-      action: {
-        title: t('Edit {name}', { name: s.name }),
-        icon: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
-        onClick: () => editSession(anchor, s),
-      },
-    }));
-    const anchor = e.currentTarget;
+  $('#btn-session').addEventListener('click', e => showSessions(e.currentTarget));
+  function showSessions(anchor, expanded = new Set()) {
+    const refresh = () => {
+      const scroll = $('#popover').scrollTop;
+      showSessions(anchor, expanded);
+      $('#popover').scrollTop = scroll;
+    };
+    const list = pickerGroups(app, expanded, refresh, 'pop-title').flatMap(({ heading, rows, pinned }) => [
+      { node: heading },
+      ...rows.map(s => ({
+          label: s.name,
+          pin: pinButton(app, s),
+          badge: (pinned ? (EVENTS[s.event]?.short || '') + ' · ' : '') + (app.sessionCounts.get(s.id) || 0),
+          on: s.id === app.session.id,
+          onSelect: () => app.switchSession(s.id),
+          action: {
+            title: t('Edit {name}', { name: s.name }),
+            icon: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+            onClick: () => editSession(anchor, s),
+          },
+      })),
+    ]);
     popover(anchor, [
-      { title: t('Sessions') }, ...list, { sep: true },
-      { label: t('+ New session'), onSelect: () => app.newSession() },
-      { label: 'Manage…', onSelect: () => openPanel('Sessions', 'buildSessions', undefined, app) },
-      { sep: true },
       { label: t('Start Competition Mode'), onSelect: () => app.openCompetition() },
       { label: t('Competition history'), onSelect: () => app.competitionHistory() },
-    ]);
-  });
+      { sep: true },
+      { label: t('+ New session'), onSelect: () => app.newSession() },
+      { label: 'Manage…', onSelect: () => openPanel('Sessions', 'buildSessions', undefined, app) },
+      ...list,
+    ], { minWidth: 270 });
+  }
 
   $('#btn-stats').addEventListener('click', () => openPanel('Statistics', 'buildStats', { wide: true }, app));
   $('#btn-gear').addEventListener('click', () => openPanel('Your cubes', 'buildGear', { wide: true }, app));
