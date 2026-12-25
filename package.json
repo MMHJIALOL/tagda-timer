@@ -17,6 +17,7 @@
     "test:vercel-import": "node tools/verify-vercel-import.cjs",
     "test:settings-presets": "node --test js/settings-presets.check.mjs",
     "test:appearance-sync": "node --test js/appearance-sync.check.mjs",
+    "test:background-ui": "node tools/verify-background-settings.cjs",
     "test:bg-picker": "node --test js/bg-picker.check.mjs",
     "test:settings-search": "node --test js/settings-search.check.mjs",
     "test:layout": "node --test js/layout-grid.check.mjs",
