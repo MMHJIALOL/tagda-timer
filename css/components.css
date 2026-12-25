@@ -927,6 +927,53 @@ input[type="range"]::-moz-range-thumb {
 .color-item { display: flex; align-items: center; gap: 7px; font-size: .74rem; color: var(--text-dim); }
 .color-item input { flex: none; }
 
+/* animated background: the row's button, and the picker it opens (bg-picker.js) */
+.bg-thumb {
+  display: block; aspect-ratio: 8 / 5; background-color: var(--surface-2);
+  background-repeat: no-repeat; background-blend-mode: color, normal;
+}
+.bg-current {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px 4px 4px;
+  border: 1px solid var(--border); border-radius: 11px; color: var(--text);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  cursor: pointer; transition: border-color var(--dur-fast);
+}
+.bg-current:hover { border-color: var(--accent); }
+.bg-current .bg-thumb { width: 56px; flex: none; border-radius: 7px; }
+.bg-current-name { font-size: .8rem; font-weight: 600; }
+.bg-current-act { font-size: .74rem; color: var(--text-dim); }
+.bg-group { display: flex; flex-direction: column; gap: 8px; }
+.bg-group h3 { margin: 0; font-size: .8rem; font-weight: 600; color: var(--text-dim); }
+.bg-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.bg-tile {
+  display: flex; flex-direction: column; padding: 0; overflow: hidden; text-align: left;
+  border: 1.5px solid var(--border); border-radius: 11px; color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  cursor: pointer; transition: border-color var(--dur-fast);
+}
+.bg-tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.bg-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.bg-tile-name { padding: 6px 9px 7px; font-size: .76rem; font-weight: 600; }
+.bg-tile[aria-pressed="true"] .bg-tile-name { color: var(--accent-text); }
+.bg-current:focus-visible, .bg-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Over the drawer, exactly its size, so the rest of the page is the preview. */
+.bg-dialog {
+  position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0;
+  width: min(440px, 100vw); max-width: none; height: 100dvh; max-height: none;
+  border: 0; border-left: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-family: var(--font-ui);
+}
+.bg-dialog[open] { display: flex; flex-direction: column; }
+.bg-dialog::backdrop { background: none; }
+.bg-dialog-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px 12px; border-bottom: 1px solid var(--border);
+}
+.bg-dialog-head h2 { margin: 0; font-size: 1.02rem; font-weight: 650; letter-spacing: -.02em; }
+.bg-dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px 32px; display: flex; flex-direction: column; gap: 20px; }
+/* You are looking at the background, so nothing dims or covers it. */
+body:has(.bg-dialog[open], .bg-sheet) #scrim { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
+
 /* chips row */
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
 .chip {

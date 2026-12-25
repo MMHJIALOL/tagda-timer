@@ -737,8 +737,9 @@ updates the variables live: drag a slider and the app changes as you drag, no re
 - Custom accent colours on top of any theme (every screenshot in this README is the *Cells*
   background in a different palette, made with just the accent, secondary and background
   colours).
-- Backgrounds: ten animated WebGL shaders (aurora, curtains, mesh, plasma, grid, stars, beams,
-  waves, smoke, cells), a gradient you build from 2-3 colour pickers (angle, linear or radial,
+- Backgrounds: seventeen animated WebGL shaders, picked from pictures (aurora, curtains, mesh,
+  plasma, smoke, waves, liquid metal, marble, raindrops, cube stack, topographic, constellation,
+  cells, grid, stars, beams, snowfall), a gradient you build from 2-3 colour pickers (angle, linear or radial,
   13 presets, or raw CSS), a solid colour, **your own image**, or **your own looping video**.
   Uploaded media is stored in your browser and never leaves your machine. **Reduce effects**
   keeps the background still and turns glass off, and switches itself on where WebGL is drawn

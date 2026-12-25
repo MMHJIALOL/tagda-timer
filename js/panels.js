@@ -12,7 +12,7 @@ import { t, lang, setLang } from './i18n.js';
 import { $, el, fmt, fmtResult, fmtDate, download, parseScrambleList, copy } from './util.js';
 import { PRESETS, TIMER_FONTS, SCRAMBLE_FONTS, UI_FONTS, DEFAULTS, exportTheme, importTheme,
          parseGradient, buildGradient, albumTint, liquidGlassOK, themeColors, TEXT_COLOR_KEYS } from './theme.js';
-import { SHADER_NAMES } from './bg.js';
+import { bgPickerButton } from './bg-picker.js';
 import { summarize, byCase, eff, DNF, isMoveResult, bestAvg, currentAvg, bpaWpa, statWindow, bldSummary, relaySummary,
          groupStats, byHourOfDay, bySittingPosition, MIN_GROUP, SITTING_GAP_MS,
          consistencySeries, CONS_SPREAD, sessionReport, isVirtualSolve, virtualTps, virtualTpsStats } from './stats.js';
@@ -497,7 +497,7 @@ export function buildAppearance(app, searchQuery = '') {
       const m = app.settings.bgMode;
       if (m === 'shader') {
         bgExtra.append(
-          row('Shader', chips(SHADER_NAMES.map(n => ({ value: n, label: t(n[0].toUpperCase() + n.slice(1)) })), S.bgShader, v => set('bgShader', v))),
+          row(t('Pattern'), bgPickerButton(S.bgShader, v => set('bgShader', v))),
           row('Speed', slider(S.bgSpeed, 0, 3, .05, v => set('bgSpeed', v), v => v.toFixed(2) + '×')),
           row('Brightness', slider(S.bgAmount, 0, 2, .05, v => set('bgAmount', v), v => v.toFixed(2))),
         );
