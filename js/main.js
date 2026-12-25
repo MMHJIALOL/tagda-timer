@@ -32,6 +32,7 @@ import { AVG_MIN, historyAverages, statisticsAverages, recordAverages } from './
 import { solveAverageRecords } from './solve-records.js';
 import { averageHeading, editAverage, setAverageEditing } from './average-editor.js';
 import { renderMiniTrend } from './charts.js';
+import { BACKGROUND_KEYS, noteBackgroundEdit, protectBackgroundEdits, backgroundSettingsChanged } from './appearance-sync.js';
 import { DEFAULTS, loadSettings, saveSettings, isOwnSettingsWrite, applyTheme, applyBackground, themeColors, setAlbumTint, paintBackgroundColors, liquidGlassOK, TEXT_COLOR_KEYS } from './theme.js';
 import { chooseInspection, mergeInspection } from './inspection-setting.js';
 import { loadLibraryPrefs } from './alglibrary.js';
@@ -5164,14 +5165,16 @@ function adoptCloudChanges() {
     if (isOwnSettingsWrite(value)) value = {
       inspection: value.inspection, inspectionUpdatedAt: value.inspectionUpdatedAt,
     };
-    value = mergeInspection(app.settings, value);
+    value = protectBackgroundEdits(app.settings, mergeInspection(app.settings, value));
     // Our own push comes back as a new object with the same contents; applying
     // that would reset a multi-phase solve already under way for nothing.
     if (JSON.stringify({ ...app.settings, ...value }) === JSON.stringify(app.settings)) return;
+    const backgroundChanged = backgroundSettingsChanged(app.settings, value);
     Object.assign(app.settings, value);
     // Adopted but not applied, a theme changed on the phone only showed up
     // here after a reload.
     applyAll();
+    if (backgroundChanged) dispatchEvent(new Event('tt-background-settings'));
   });
 }
 
@@ -5835,6 +5838,7 @@ app.resetSettings = () => {
   // settings object nothing else reads.
   for (const k of Object.keys(app.settings)) delete app.settings[k];
   Object.assign(app.settings, structuredClone(DEFAULTS), kept);
+  BACKGROUND_KEYS.forEach(key => noteBackgroundEdit(app.settings, key));
   chooseInspection(app.settings, app.settings.inspection);
   persist({ immediate: true, replace: true });
   applyAll();
@@ -5864,6 +5868,7 @@ app.setSetting = (k, v) => {
   if (k === 'inputMode') smartCubeInputRequested = false;
   if (k === 'inspection') chooseInspection(app.settings, v);
   else app.settings[k] = v;
+  noteBackgroundEdit(app.settings, k);
   if (k === 'inputMode') {
     applyAll(k);
     return persist({ immediate: true });

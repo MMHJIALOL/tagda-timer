@@ -1116,6 +1116,10 @@ enforced: [ADMIN.md](ADMIN.md).
 
 ---
 
+## Background appearance troubleshooting
+
+See [Background appearance incident report and regression checks](docs/background-bugs.md).
+
 ## Not in this version
 
 Other Bluetooth timers and smart-cube protocols other than GAN and the MoYu WeiLong V11 AI preview.
