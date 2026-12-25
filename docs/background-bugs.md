@@ -60,7 +60,7 @@ account is involved. Run:
 
 Tested fresh mobile-sized 390×844 contexts at DPR 3 in Google Chrome and
 Microsoft Edge; both passed. 34 unit tests covering appearance, background
-picker, settings presets/search, sync queue and timer passed.
+picker, settings presets/search, sync queue and timer passed. The full unit suite also passed 176/176.
 
 ## Remaining limits
 
@@ -68,7 +68,7 @@ A physical Android GPU/browser, that user's actual settings snapshot, and a
 real signed-in account were not available for this reproduction. The confirmed
 race and stale-controls fixes should not be represented as proof of that user's
 precise root cause. A separate browser test sampled newly added effects for
-full-height seams; none reproduced in the initial Chromium/WebKit sample.
+full-height seams. The initial Chromium/WebKit sample (seven shaders, eight timestamps per engine) reproduced none. A later Windows matrix took 84 raw frames: all seven new shaders, four mobile states (including rapid rotation/resize and blur), across Chrome 159, Firefox 153 and WebKit 26.5. No suspect narrow full-height column was measured and every canvas viewport matched its framebuffer. Chrome used an actual hardware-accelerated RTX 3050 (D3D11). Two WebKit ResizeObserver loop warnings occurred under intentionally extreme rapid resizing, without a measured defect.
 Do not change shader visuals speculatively or claim a vertical-line fix on
 that basis. If intermittent lines persist, gather the exact selected pattern,
 phone/browser/OS and a screenshot or short screen recording with background
