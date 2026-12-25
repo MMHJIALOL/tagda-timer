@@ -1,5 +1,6 @@
 import { ganTimerInput } from './gan-timer.js';
 import { pickerGroups, selectSession, pinButton, chooseEventSession } from './session-picker.js';
+import { accountSettingsWrite, protectAccountEdits } from './settings-sync.js';
 import { restorePreset } from './settings-presets.js';
 import { t, translateDOM } from './i18n.js';
 /* ===========================================================
@@ -4411,7 +4412,7 @@ app.toggleSessionPin = id => {
   const pins = new Set(app.settings.pinnedSessions);
   if (!pins.delete(id)) pins.add(id);
   app.settings.pinnedSessions = app.sessions.filter(s => pins.has(s.id)).map(s => s.id);
-  persist({ immediate: true });
+  persist({ immediate: true, keys: ['pinnedSessions'] });
 };
 
 app.newSession = async (event = app.settings.event, virtual = virtualLive()) => {
@@ -5096,9 +5097,9 @@ async function startStackmat() {
     console.warn('[stackmat] could not start', err);
     toast(t('Could not open the audio input: {err}', { err: err.message }), { kind: 'bad' });
     // In the SOTD window or a race it was that place's button that asked: put that back, not your usual input.
-    if (competing()) app.settings[COMPETE_INPUT[competing()]] = 'timer';
-    else app.settings.inputMode = 'timer';
-    persist();
+    const key = COMPETE_INPUT[competing()] || 'inputMode';
+    app.settings[key] = 'timer';
+    persist({ keys: [key] });
     applyInputMode();
   }
 }
@@ -5148,15 +5149,8 @@ async function startCloudSync() {
  */
 function adoptCloudChanges() {
   addEventListener('sync:remote', refreshFromCloud);
-  // sync.js applies the account's settings straight into IndexedDB, which
-  // this module's in-memory `app.settings` knows nothing about — and
-  // persist() writes that copy back over the whole 'settings' key. Without
-  // this, a username (or theme, or any other setting) arriving from another
-  // device would live in the database for as long as it took anything at
-  // all to trigger a save, and then be overwritten by the stale copy from
-  // this page's boot. Adopting the keys as they land keeps the two in step;
-  // it's a no-op for the writes this page made itself, which are already
-  // the same values.
+  addEventListener('tt-settings-conflict', () =>
+    toast('A setting changed on another device. Kept the newer cloud value and saved your edit locally.', { long: true }));
   onWrite('kv', ({ key, value }) => {
     if (key !== 'settings' || !value || value === app.settings) return;
     // A local snapshot may finish saving after another event/theme choice.
@@ -5165,15 +5159,31 @@ function adoptCloudChanges() {
     if (isOwnSettingsWrite(value)) value = {
       inspection: value.inspection, inspectionUpdatedAt: value.inspectionUpdatedAt,
     };
-    value = protectBackgroundEdits(app.settings, mergeInspection(app.settings, value));
+    // Scoped deliveries already resolved conflicts by server revision. A
+    // legacy inspection timestamp must never override that decision.
+    value = protectAccountEdits(protectBackgroundEdits(app.settings,
+      accountSettingsWrite(value) ? value : mergeInspection(app.settings, value)));
     // Our own push comes back as a new object with the same contents; applying
     // that would reset a multi-phase solve already under way for nothing.
     if (JSON.stringify({ ...app.settings, ...value }) === JSON.stringify(app.settings)) return;
     const backgroundChanged = backgroundSettingsChanged(app.settings, value);
+    const previewChanged = value.cubeView !== app.settings.cubeView || value.yellowTop !== app.settings.yellowTop;
+    const appearanceOnly = backgroundChanged && Object.keys(value).every(k =>
+      BACKGROUND_KEYS.includes(k) || JSON.stringify(app.settings[k]) === JSON.stringify(value[k]));
     Object.assign(app.settings, value);
     // Adopted but not applied, a theme changed on the phone only showed up
     // here after a reload.
-    applyAll();
+    if (appearanceOnly) { applyLite(); applyAll('theme'); }
+    else {
+      applyAll();
+      app.syncStatsCollapsed?.();
+      app.applyMascot?.();
+      cubeDrag?.apply();
+      if (previewChanged) {
+        updateLabels();
+        if (app.scramble) showScramble(app.scramble, true);
+      }
+    }
     if (backgroundChanged) dispatchEvent(new Event('tt-background-settings'));
   });
 }
@@ -5840,7 +5850,7 @@ app.resetSettings = () => {
   Object.assign(app.settings, structuredClone(DEFAULTS), kept);
   BACKGROUND_KEYS.forEach(key => noteBackgroundEdit(app.settings, key));
   chooseInspection(app.settings, app.settings.inspection);
-  persist({ immediate: true, replace: true });
+  persist({ immediate: true, replace: true, keys: Object.keys(DEFAULTS).filter(k => !RESET_KEEPS.includes(k)) });
   applyAll();
   app.syncStatsCollapsed?.();
   // cubePos and mascotPos are settings, but where those two widgets actually
@@ -5860,7 +5870,8 @@ app.applySettingsPreset = async (id) => {
   if (!timerIdle()) throw new Error('Finish the current attempt before applying a preset.');
   const restored = restorePreset(app.settings, DEFAULTS, id);
   chooseInspection(restored, restored.inspection);
-  await saveSettings(restored, { immediate: true, throwOnError: true });
+  const keys = Object.keys(restored).filter(k => JSON.stringify(restored[k]) !== JSON.stringify(app.settings[k]));
+  await saveSettings(restored, { immediate: true, throwOnError: true, keys });
   location.reload();
 };
 
@@ -5871,9 +5882,9 @@ app.setSetting = (k, v) => {
   noteBackgroundEdit(app.settings, k);
   if (k === 'inputMode') {
     applyAll(k);
-    return persist({ immediate: true });
+    return persist({ immediate: true, keys: [k] });
   }
-  const saved = persist({ immediate: k === 'inspection' || String(k).startsWith('virtual') || ['histAvgCols','statsAvgCols','interactiveResizing','smartCubeSize','smartCubeHints','smartCubeNet','smartCubeGyro'].includes(k) });
+  const saved = persist({ keys: [k], immediate: k === 'inspection' || String(k).startsWith('virtual') || ['histAvgCols','statsAvgCols','interactiveResizing','smartCubeSize','smartCubeHints','smartCubeNet','smartCubeGyro'].includes(k) });
   applyAll(k);
   return saved;
 };
@@ -6204,7 +6215,7 @@ async function applyTrainerHandoff() {
   if (wanted.length) app.settings.allowedCases[modeId] = wanted;
   else delete app.settings.allowedCases[modeId];
 
-  persist();
+  persist({ keys: ['allowedCases'] });
   toast(wanted.length
     ? t(wanted.length === 1 ? '{mode} — {n} case loaded' : '{mode} — {n} cases loaded', { mode: mode.name, n: wanted.length })
     : t('{mode} — all {n} cases', { mode: mode.name, n: set.length }), { kind: 'good' });
@@ -7018,7 +7029,7 @@ function wireChrome() {
     get: () => app.settings.cubePos,
     // Where the preview sits decides how far up the rails have to stop, so the
     // rails are re-measured the moment it lands somewhere new.
-    set: (pos) => { app.settings.cubePos = pos; persist(); measureLayout(); },
+    set: (pos) => { app.settings.cubePos = pos; persist({ keys: ['cubePos'] }); measureLayout(); },
   });
   app.resetCubePosition = () => {
     if (app.layoutEditor?.active) { app.layoutEditor.resetWidget('cube'); return; }
@@ -7033,7 +7044,7 @@ function wireChrome() {
     settings: app.settings,
     save: (id, cfg) => {
       app.settings.tiles = { ...(app.settings.tiles || {}), [id]: cfg };
-      persist();
+      persist({ keys: ['tiles'] });
     },
     // After the panel is back in the document, not before — applyTheme decides
     // whether each rail earns a column by looking at what is in it.
@@ -7066,7 +7077,7 @@ function wireChrome() {
     if (app.layoutEditor.active) { app.layoutEditor.reset(); return; }
     app.settings.tiles = null;
     app.settings.widgetLayouts = null;
-    persist();
+    persist({ keys: ['tiles', 'widgetLayouts'] });
     applyAll();
     toast('Panels back where they started');
   };
@@ -7077,7 +7088,7 @@ function wireChrome() {
     const orbit = await cube.getOrbit();
     if (!orbit) return;
     app.settings.cubeOrbit = orbit;
-    persist();
+    persist({ keys: ['cubeOrbit'] });
   }, 400);
   for (const ev of ['pointerup', 'pointercancel', 'wheel']) {
     $('#cube-holder').addEventListener(ev, rememberOrbit, { passive: true });
@@ -7086,7 +7097,7 @@ function wireChrome() {
   app.resetCubeOrbit = () => {
     cube.clearOrbit();
     app.settings.cubeOrbit = null;
-    persist();
+    persist({ keys: ['cubeOrbit'] });
     toast('Cube angle reset');
   };
   $('#btn-reset-orbit').addEventListener('click', (e) => { e.stopPropagation(); app.resetCubeOrbit(); });
@@ -7151,14 +7162,14 @@ function wireMascot() {
   const mascotDrag = makeDraggable(box, {
     enabled: () => getComputedStyle(box).position === 'fixed',
     get: () => app.settings.mascotPos,
-    set: (pos) => { app.settings.mascotPos = pos; persist(); },
+    set: (pos) => { app.settings.mascotPos = pos; persist({ keys: ['mascotPos'] }); },
     ignore: t('#mascot-bar button'),
   });
 
   const show = (on) => {
     box.hidden = !on;
     app.settings.mascotOpen = on;
-    persist();
+    persist({ keys: ['mascotOpen'] });
     if (on) { applySize(); mascotDrag.apply(); }
   };
 
@@ -7174,23 +7185,23 @@ function wireMascot() {
   $('#mascot-bigger').addEventListener('click', (e) => {
     e.stopPropagation();
     app.settings.mascotSize = clampSize(app.settings.mascotSize * 1.25);
-    persist(); applySize();
+    persist({ keys: ['mascotSize'] }); applySize();
   });
   $('#mascot-smaller').addEventListener('click', (e) => {
     e.stopPropagation();
     app.settings.mascotSize = clampSize(app.settings.mascotSize / 1.25);
-    persist(); applySize();
+    persist({ keys: ['mascotSize'] }); applySize();
   });
   // Scroll over him to resize, which is what everyone tries first.
   box.addEventListener('wheel', (e) => {
     if (app.layoutEditor?.active) return;
     e.preventDefault();
     app.settings.mascotSize = clampSize(app.settings.mascotSize * (e.deltaY < 0 ? 1.1 : 1 / 1.1));
-    persist(); applySize();
+    persist({ keys: ['mascotSize'] }); applySize();
   }, { passive: false });
 
   applySize();
-  if (app.settings.mascotOpen) show(true);
+  if (app.settings.mascotOpen) app.applyMascot();
   app.closeMascot = () => show(false);
   void img;
 }

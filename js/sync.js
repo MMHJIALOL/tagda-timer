@@ -3,7 +3,7 @@ import { t } from './i18n.js';
    Tagda Timer — cloud sync engine
 
    Always on, never a button. Once signed in:
-     - every Solves.put/putMany, Sessions.put, and the 'settings'/'learn'
+     - every Solves.put/putMany, Sessions.put, and the 'learn'
        KV keys are mirrored to users/<uid>/... in the Realtime Database
        (all operations durably queued before upload).
      - a websocket listener pulls the same tree back down and applies it
@@ -26,7 +26,10 @@ import { t } from './i18n.js';
 
 import { Solves, Sessions, KV, Tombstones, onWrite, tx, wrap, CompetitionSets, normalizeCompetition, LocalMetadata, hasUnsavedLocalChange, SmartCaptures } from './db.js';
 import { createSyncQueue } from './sync-queue.js';
-import { mergeInspection, pendingInspection, inspectionCommitted } from './inspection-setting.js';
+import { mergeInspection } from './inspection-setting.js';
+import { DEFAULTS } from './theme.js';
+import { DEVICE } from './settings-schema.js';
+import { useSettingsAccount, hydrateSettings, flushSettings, includeSettings, settingsEntries } from './settings-sync.js';
 import { onAuthChange, getDatabaseHandle, hasPersistedSession, hasPendingRedirect } from './sync-auth.js';
 import { getConfig } from './config.js';
 import { watchStatsSharing, changesSolves } from './stats-share-client.js';
@@ -36,7 +39,7 @@ let statsSharing = null;
 const statusListeners = new Set();
 let authChecked = !hasPersistedSession() && !hasPendingRedirect(), authUnavailable = false;
 export function getSyncStatus() {
-  const status = outbound.snapshot();
+  const status = includeSettings(outbound.snapshot());
   return authChecked ? status : Object.freeze({ ...status, state: authUnavailable ? 'unknown' : 'starting' });
 }
 function publishStatus() {
@@ -53,20 +56,28 @@ const outbound = createSyncQueue({ storage: LocalMetadata,
   paused: () => getConfig('app', 'readOnly'),
   changed: publishStatus });
 /** The queue's health, for the heartbeat (js/health.js): { pending, oldestAt, dropped, lastErr }. */
-export const syncHealth = () => outbound.health();
+export function syncHealth() {
+  const health = outbound.health(), entries = settingsEntries();
+  if (entries.length) {
+    health.pending += entries.length;
+    health.oldestAt = Math.min(health.oldestAt ?? Infinity, ...entries.map(e => e.at));
+  }
+  return health;
+}
 /** What is waiting to sync, values stripped, for a support snapshot (js/support.js). */
-export const syncQueueEntries = () => outbound.entries();
+export const syncQueueEntries = () => [...outbound.entries(), ...settingsEntries()];
 export async function retrySync() {
   if (!_uid) return false;
   if (getSyncStatus().inFlight) return false;
   if (_user && (!_started || getSyncStatus().error === 'permission')) {
     await handleUser(_user, true); return getSyncStatus().state === 'up-to-date';
   }
-  return outbound.flush();
+  await Promise.all([outbound.flush(), flushSettings()]);
+  return getSyncStatus().pending === 0;
 }
-window.addEventListener('online', () => outbound.connectivityChanged());
-window.addEventListener('tdt-config', () => outbound.connectivityChanged());
-window.addEventListener('offline', () => outbound.connectivityChanged());
+window.addEventListener('online', () => { outbound.connectivityChanged(); void flushSettings(); });
+window.addEventListener('tdt-config', () => { outbound.connectivityChanged(); void flushSettings(); });
+window.addEventListener('offline', () => { outbound.connectivityChanged(); void flushSettings(); });
 let _started = false;
 
 /* Record stores mirrored to users/<uid>/<store>, and the field each is keyed
@@ -102,19 +113,7 @@ export function cloudSafe(value) {
   return out;
 }
 
-/* Settings that say where this browser is right now rather than how it is set
-   up. Pushed like the rest, never adopted from another device — switching
-   event on the laptop must not switch it on the phone mid-solve. */
-export const LOCAL_ONLY_SETTINGS = ['sessionId', 'event', 'mode', 'raceReturnSession', 'raceLastRoom',
-  // Which session to go back to is where this browser is; whether its graphics
-  // are software-rendered is about this machine, not the account.
-  'returnSessionId', 'reduceEffects',
-  // Turning the camera on here must not make the phone ask for its camera mid-solve,
-  // and which camera, and how late its picture runs, is about this machine.
-  'webcamReplay', 'webcamDevice', 'webcamLabel', 'webcamQuality', 'webcamSync', 'webcamCrop', 'webcamKeepOn',
-  'webcamSound', 'webcamMic', 'webcamMicLabel', 'webcamUnmute',
-  // Uploading is a decision made on the machine with the camera, not one to arrive from another.
-  'sotdShareAuto', 'sotdShareSound', 'spotifyShareCard'];
+export const LOCAL_ONLY_SETTINGS = DEVICE;
 
 /* ---------------------------------------------------------
    Pure helpers — no network, no IndexedDB. Exported for tests.
@@ -393,7 +392,7 @@ function pushSession(session) {
 }
 
 function pushKv({ key, value }) {
-  const path = key === 'settings' || key === 'learn' ? userPath(key)
+  const path = key === 'learn' ? userPath(key)
     : isSyncedKv(key) ? userPath('kv', encKey(key)) : null;
   if (!path) return;
   if (isEcho(`kv:${key}`, value)) return;
@@ -589,25 +588,19 @@ export function mergeSettings(local, remote) {
   return merged;
 }
 
-async function applyRemoteSettings(remote) {
-  if (isUnconfirmed('settings')) return;
-  if (!remote || typeof remote !== 'object') return;
-  const generation = _generation;
-  const merged = await KV.update('settings', current => {
-    const value = mergeSettings(mergeInspection(current || {}, pendingInspection() || {}), remote);
-    _lastRemoteJSON.set('kv:settings', JSON.stringify(value));
-    return value;
-  });
-  inspectionCommitted(merged);
-  // Correct only the stale inspection fields. Re-uploading all merged settings
-  // would bounce device-local event/session choices between signed-in tabs.
-  if (generation === _generation && merged.inspectionUpdatedAt && (merged.inspection !== remote.inspection ||
-      merged.inspectionUpdatedAt !== remote.inspectionUpdatedAt)) {
-    pushUpdateOrQueue({
-      [userPath('settings', 'inspection')]: merged.inspection,
-      [userPath('settings', 'inspectionUpdatedAt')]: merged.inspectionUpdatedAt,
-    });
-  }
+// An old client may have left a complete settings set or a multi-location
+// merge behind. Keep an exact local recovery copy, and still deliver every
+// unrelated path in a mixed operation.
+export async function quarantineLegacySettings(entry, uid) {
+  const root = 'users/' + uid + '/settings';
+  const legacy = path => path === root || path.startsWith(root + '/');
+  const updates = entry.kind === 'update' ? entry.updates : { [entry.path]: entry.value };
+  if (!Object.keys(updates).some(legacy)) return entry;
+  const archived = entry.kind === 'update'
+    ? { ...entry, updates: Object.fromEntries(Object.entries(updates).filter(([path]) => legacy(path))) } : entry;
+  await LocalMetadata.set('_legacySettings:' + uid + ':' + entry.id, archived);
+  const rest = Object.fromEntries(Object.entries(updates).filter(([path]) => !legacy(path)));
+  return Object.keys(rest).length ? { ...entry, updates: rest } : null;
 }
 
 async function attachListeners() {
@@ -621,7 +614,6 @@ async function attachListeners() {
   const onChildRemoved = guarded('onChildRemoved'), onValue = guarded('onValue');
   const solvesRef = ref(db, userPath('solves'));
   const sessionsRef = ref(db, userPath('sessions'));
-  const settingsRef = ref(db, userPath('settings'));
   const learnRef = ref(db, userPath('learn'));
 
   _unsubs.push(onChildAdded(solvesRef, (s) => applyRemoteSolve(s.val())));
@@ -630,7 +622,6 @@ async function attachListeners() {
   _unsubs.push(onChildAdded(sessionsRef, (s) => applyRemoteSession(s.val())));
   _unsubs.push(onChildChanged(sessionsRef, (s) => applyRemoteSession(s.val())));
   _unsubs.push(onChildRemoved(sessionsRef, (s) => applyRemoteSessionRemoved(s.key)));
-  _unsubs.push(onValue(settingsRef, (s) => { if (s.exists()) return applyRemoteSettings(s.val()); }));
   _unsubs.push(onValue(learnRef, (s) => { if (s.exists()) return applyRemoteLearn(s.val()); }));
 
   for (const store of Object.keys(RECORD_STORES)) {
@@ -721,9 +712,8 @@ async function performMerge({ localSolves, localSessions, cloudSolves, cloudSess
   const val = (snap, empty) => (snap.exists() ? snap.val() : empty);
   const stores = Object.keys(RECORD_STORES);
   // One round of reads in parallel, not a round trip per node in turn.
-  const [localLearn, learnSnap, settings, settingsSnap, localKv, kvSnap, tombs, ...recs] = await Promise.all([
+  const [localLearn, learnSnap, localKv, kvSnap, tombs, ...recs] = await Promise.all([
     KV.get('learn', {}), node('learn'),
-    KV.get('settings', null), node('settings'),
     KV.prefixed(''), node('kv'),
     Tombstones.all(),
     ...stores.flatMap(store => [tx(store).then(os => wrap(os.getAll())), node(store)]),
@@ -763,11 +753,6 @@ async function performMerge({ localSolves, localSessions, cloudSolves, cloudSess
     if (live && !hasUnsavedLocalChange(store, s.id)) updates[userPath(store, s.id)] = live;
   }
   if (!sameRecord(learn, cloudLearn)) updates[userPath('learn')] = learn;
-  /* Only when the account has none yet. Uploading this browser's copy over an
-     existing one was how signing in on a fresh device reset every other
-     device to defaults; the listener merges the account's copy down instead. */
-  if (settings && !settingsSnap.exists()) updates[userPath('settings')] = settings;
-
   /* Cubes, letter pairs, custom algs: upload what the account has never seen,
      clear what this device deleted. Everything the account already has comes
      down through the listeners start() attaches, which replay the whole tree. */
@@ -914,6 +899,7 @@ function handleUser(user, force = false) {
   if (!force && user && _bringUp && _user?.uid === user.uid) return _bringUp;
   const gen = ++_generation;
   stop();
+  const settings = useSettingsAccount(user?.uid, DEFAULTS, publishStatus);
   _user = user;
   if (!user) { _bringUp = null; return Promise.resolve(); }
   _bringUp = (async () => {
@@ -923,6 +909,9 @@ function handleUser(user, force = false) {
       await outbound.activate(user.uid, async entry => {
         if (gen !== _generation || !_sdk) throw new Error('Account changed');
         const sdk = _sdk;
+        entry = await quarantineLegacySettings(entry, user.uid);
+        if (gen !== _generation) throw new Error('Account changed');
+        if (!entry) return;
         const updateCloud = updates => {
           const safe = {};
           for (const [path,value] of Object.entries(updates)) safe[path] = cloudSafe(value) ?? null;
@@ -969,6 +958,9 @@ function handleUser(user, force = false) {
       _sdk = sdk;
       await Tombstones.prune();
       if (gen !== _generation) return;
+      const unsubscribe = await hydrateSettings(settings, sdk, () => getConfig('app', 'readOnly'));
+      if (gen !== _generation) { unsubscribe?.(); return; }
+      _unsubs.push(unsubscribe);
       await outbound.flush();
       if (gen !== _generation) return;
       const mergeInfo = await mergeOnSignIn(user);
@@ -978,6 +970,7 @@ function handleUser(user, force = false) {
         if (gen !== _generation) return;
       }
       await start();
+      if (gen === _generation) await flushSettings();
       _retryDelay = 0;
     } catch (err) {
       // A newer sign-in already owns the engine — its own failure will do the

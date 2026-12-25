@@ -223,7 +223,7 @@ export function createLearn(app) {
       return false;
     }
     app.settings.learn = !!want;
-    app.persist();
+    app.persist({ keys: ['learn'] });
     queue = [];
     current = null;
     peeked = false;

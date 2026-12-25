@@ -14,6 +14,7 @@ import { onAuthChange, signIn, signOutUser, currentUser } from './sync-auth.js';
 import { initSync, syncNow, getSyncStatus, onSyncStatus } from './sync.js';
 import { cloudCopy } from './data-health.js';
 import { KV, onWrite } from './db.js';
+import { saveSettings } from './theme.js';
 import { safeAvatar } from './faces.js';
 import { unseenReplies, showReplies } from './support.js';
 
@@ -266,7 +267,7 @@ function editUsername(btn, setSetting) {
   if (setSetting) {
     setSetting('raceName', trimmed);
   } else {
-    KV.get('settings', {}).then(s => KV.set('settings', { ...s, raceName: trimmed }));
+    KV.get('settings', {}).then(s => saveSettings({ ...s, raceName: trimmed }, { immediate: true, keys: ['raceName'] }));
   }
   renderAccountButton(btn, _topBarUser);
 }
@@ -309,7 +310,7 @@ function saveAvatar(btn, setSetting, value) {
   if (setSetting) {
     setSetting('avatar', value);
   } else {
-    KV.get('settings', {}).then(s => KV.set('settings', { ...s, avatar: value }));
+    KV.get('settings', {}).then(s => saveSettings({ ...s, avatar: value }, { immediate: true, keys: ['avatar'] }));
   }
   renderAccountButton(btn, _topBarUser);
 }

@@ -55,3 +55,33 @@ await write('users/alice', {
 }, { method: 'PATCH' });
 
 console.log('PASS: 14 sync rules checks for session goals, Fewest Moves, relay, and mixed uploads');
+
+const shared = 'users/alice/settingsV2/shared';
+const profile = { version: 2, initialized: true, revision: 1, fields: {
+  avatar: { rev: 0, op: 'legacy', json: '""' },
+  bgSat: { rev: 1, op: 'a', json: '0' },
+} };
+await write(shared, profile);
+await write(shared, profile, { allowed: false });
+await write(shared, { ...profile, revision: 2 }, { uid: 'other', allowed: false });
+await write(shared, { ...profile, revision: 2, fields: { ...profile.fields,
+  bgSat: { rev: 2, op: 'b', json: '1' } } });
+await write('users/alice/settingsV2/desktop', profile);
+await write('users/alice/settingsV2/mobile', profile);
+await write('users/alice/settingsV2/unexpected', profile, { allowed: false });
+await write('users/alice/settings', { theme: 'ice' }); // old client still works independently
+async function read(path, uid, allowed) {
+  const target = url(path);
+  if (uid) target.searchParams.set('auth', token(uid));
+  const response = await fetch(target);
+  assert.equal(response.ok, allowed, 'GET ' + path);
+  return response.json();
+}
+assert.equal((await read(shared, 'alice', true)).revision, 2);
+for (const uid of [null, 'other']) {
+  for (const path of [shared, shared + '/fields/bgSat/json', 'users/alice/settingsV2/desktop', 'users/alice/settingsV2/mobile'])
+    await read(path, uid, false);
+}
+await read(shared + '/fields/avatar/json', 'other', true);
+await read(shared + '/fields/avatar/json', null, false);
+console.log('PASS: 19 settings checks for revisions, mixed clients, profile isolation and avatar access');

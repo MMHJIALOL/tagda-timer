@@ -30,6 +30,13 @@ smart-cube-replay.html
 docs/smart-cube-connection-*
 tools/verify-smart-cube-connection-ui.cjs
 
+# Settings transport regression checks are source-only.
+tools/verify-device-settings.mjs
+docs/device-settings-before.png
+docs/device-settings-after.png
+js/settings-schema.check.mjs
+js/settings-sync.check.mjs
+
 # Interactive layout regression checks are source-only.
 tools/verify-interactive-layout.cjs
 tools/verify-layout-preservation.cjs
