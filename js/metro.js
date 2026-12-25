@@ -88,7 +88,7 @@ export function mountMetro(settings, save, host = document.body) {
     handle: '#metro-grip',
     enabled: () => getComputedStyle(box).position === 'fixed',
     get: () => S.metroPos,
-    set: (pos) => { S.metroPos = pos; save(); },
+    set: (pos) => { S.metroPos = pos; save({ keys: ['metroPos'] }); },
   });
 
   const showBpm = () => {
@@ -99,7 +99,7 @@ export function mountMetro(settings, save, host = document.body) {
 
   const setBpm = (n) => {
     S.metronomeBpm = clampBpm(n);
-    save();
+    save({ keys: ['metronomeBpm'] });
     showBpm();
     sync();                     // a live tempo change, not a restart-on-next-start
   };
@@ -123,7 +123,7 @@ export function mountMetro(settings, save, host = document.body) {
   };
 
   play.addEventListener('click', () => setRunning(!running));
-  close.addEventListener('click', () => { S.metroOpen = false; save(); apply(); });
+  close.addEventListener('click', () => { S.metroOpen = false; save({ keys: ['metroOpen'] }); apply(); });
   box.querySelector('#metro-slower').addEventListener('click', () => setBpm(S.metronomeBpm - 5));
   box.querySelector('#metro-faster').addEventListener('click', () => setBpm(S.metronomeBpm + 5));
   range.addEventListener('input', () => setBpm(+range.value));

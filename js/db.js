@@ -537,6 +537,27 @@ export const SolveSongs = {
 // Bookkeeping is deliberately outside KV's write hook and normal health writes.
 export const LocalMetadata = {
   get: (key, fallback = null) => KV.get(key, fallback),
+  // Publish the effective preferences and their account outbox atomically.
+  // A separate key keeps older tabs from interpreting patches as legacy sets.
+  async updateSettings(key, change) {
+    const store = await tx('kv', 'readwrite');
+    const state = store.get(key), owner = store.get('_settingsOwner'), current = store.get('settings');
+    return new Promise((resolve, reject) => {
+      current.onerror = () => reject(current.error);
+      current.onsuccess = () => {
+        try {
+          const result = change(state.result, owner.result, current.result || {});
+          if (!result) return resolve(null);
+          store.put(result.state, key);
+          if (result.value) {
+            store.put(result.owner, '_settingsOwner');
+            store.put(result.value, 'settings');
+          }
+          completions.get(store.transaction).then(() => resolve(result), reject);
+        } catch (e) { store.transaction.abort(); reject(e); }
+      };
+    });
+  },
   async set(key, value) {
     return wrap((await tx('kv', 'readwrite', { health: false })).put(value, key));
   },

@@ -1,3 +1,5 @@
+import { DEVICE } from './settings-schema.js';
+
 // Presets contain preferences, never navigation, account identity or other presets.
 const EXCLUDED = new Set([
   'settingsPresets', 'settingsVersion', 'inspectionUpdatedAt',
@@ -26,5 +28,8 @@ export function restorePreset(settings, defaults, id) {
   const preset = settings.settingsPresets?.[id];
   if (!preset?.settings) throw new Error('That preset is no longer available.');
   // Firebase omits nulls and empty collections. Fill those from the defaults.
-  return { ...settings, ...presetSettings(preset.settings, defaults) };
+  const restored = presetSettings(preset.settings, defaults);
+  // A preset arriving from another device has no local hardware choices.
+  for (const key of DEVICE) if (!Object.hasOwn(preset.settings, key)) delete restored[key];
+  return { ...settings, ...restored };
 }
