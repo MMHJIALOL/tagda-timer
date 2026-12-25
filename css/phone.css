@@ -69,6 +69,13 @@ body.recon-open #toasts, body.xp1-open #toasts { bottom: calc(96px + env(safe-ar
 .sheet-body > * { flex-shrink: 0; }
 .sheet-label { font-size: 13px; font-weight: 600; color: var(--text-dim); margin: 2px 4px -6px; }
 
+/* The background picker: short enough to leave the background in view, with the
+   full-screen drawer it came from out of the way (bg-picker.js). */
+.bg-sheet { max-height: 56dvh; }
+.bg-sheet .bg-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body:has(.bg-sheet) .sheet-scrim { background: none; }
+body:has(.bg-sheet:not(.closing)) #drawer { visibility: hidden; }
+
 /* A grouped list: rows in one card, hairlines between them. */
 .sheet-rows {
   display: flex; flex-direction: column;

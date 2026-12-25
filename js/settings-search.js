@@ -54,6 +54,7 @@ const ALIASES = [
   ['Theme', 'appearance dark light mode colors colours palette presets'],
   ['Background', 'wallpaper backdrop'],
   ['Source', 'wallpaper background image photo video animated solid gradient shader'],
+  ['Pattern', 'animated background shader wallpaper aurora curtains mesh plasma smoke waves liquid metal marble raindrops cube stack topographic constellation cells grid stars beams snowfall'],
   ['Auto contrast', 'readability automatic light dark text'],
   ['Dim', 'brightness darkness opacity wallpaper background'],
   ['Blur', 'soften background wallpaper'],

@@ -239,15 +239,173 @@ void main(){
   col += u_c3 * (1.0 - edge) * 0.25;
   gl_FragColor = vec4(col * u_amount, 1.0);
 }`,
+
+  /* Isometric cubes, 3x3 stickers a side, each sticker easing between the three
+     colours on its own clock. */
+  cubestack: `${HEAD}
+vec2 faceUV(vec2 p, vec2 a, vec2 b){
+  return vec2(p.x * b.y - p.y * b.x, a.x * p.y - a.y * p.x) / 0.5;
+}
+void main(){
+  vec2 q = gl_FragCoord.xy / u_res.y;
+  float t = u_t * 0.35 * u_speed;
+  vec2 p = q * 4.2 + vec2(0.0, t * 0.12);
+  vec2 s = vec2(1.0, 1.7320508);
+  vec2 ia = floor(p / s) + 0.5, ib = floor((p - s * 0.5) / s) + 1.0;
+  vec2 pa = p - ia * s, pb = p - ib * s;
+  bool first = dot(pa, pa) < dot(pb, pb);
+  vec2 l = first ? pa : pb, id = first ? ia : ib;
+  vec2 d30 = vec2(0.8660254, 0.5), d150 = vec2(-0.8660254, 0.5), d270 = vec2(0.0, -1.0);
+  vec2 uv = faceUV(l, d30, d150); float face = 0.0, lum = 1.0;
+  if(min(uv.x, uv.y) < 0.0){ uv = faceUV(l, d150, d270); face = 1.0; lum = 0.62; }
+  if(min(uv.x, uv.y) < 0.0){ uv = faceUV(l, d270, d30); face = 2.0; lum = 0.36; }
+  vec2 st = uv * 3.0, si = floor(st), sf = abs(fract(st) - 0.5);
+  float aa = 4.2 * 5.2 / u_res.y;
+  float tile = 1.0 - smoothstep(0.42 - aa, 0.42 + aa, max(sf.x, sf.y));
+  float h = hash(si + id * 7.3 + face * 31.0);
+  float k = 0.5 + 0.5 * sin(t * 1.3 + h * 6.2831 + id.x * 0.7 + id.y * 0.4);
+  vec3 c = mix(u_c1 * 1.1, u_c2, smoothstep(0.25, 0.75, k));
+  c = mix(c, u_c3, smoothstep(0.86, 1.0, k) * 0.8);
+  vec3 col = mix(u_c1 * 0.16, c * lum * 0.72, tile);
+  gl_FragColor = vec4(col * u_amount, 1.0);
+}`,
+
+  /* Contour lines over slowly shifting hills, every fifth one heavier. The slope
+     is measured, so a line stays the same width on steep and flat ground. */
+  topo: `${HEAD}
+float hgt(vec2 p, float t){
+  return noise(p + t) * 0.62 + noise(p * 2.1 - t * 0.7 + 9.0) * 0.28 + noise(p * 4.0 + 21.0) * 0.06;
+}
+void main(){
+  vec2 q = gl_FragCoord.xy / u_res.y * 2.1;
+  float t = u_t * 0.045 * u_speed, px = 2.1 / u_res.y;
+  float h = hgt(q, t);
+  vec2 g = vec2(hgt(q + vec2(px, 0.0), t) - h, hgt(q + vec2(0.0, px), t) - h);
+  float f = h * 20.0, slope = max(length(g) * 20.0, 0.0005);
+  float d = abs(fract(f - 0.5) - 0.5) / slope;
+  float major = 1.0 - step(0.5, mod(floor(f + 0.5), 5.0));
+  float line = 1.0 - smoothstep(0.35 + major * 0.5, 1.3 + major * 0.7, d);
+  vec3 col = mix(u_c1 * 0.22, u_c1 * 0.75, smoothstep(0.2, 0.8, h));
+  col = mix(col, mix(u_c2, u_c3, smoothstep(0.35, 0.75, h)), line * (0.38 + 0.42 * major));
+  gl_FragColor = vec4(col * u_amount, 1.0);
+}`,
+
+  /* Drifting points, joined to whichever neighbours are close. The dearest
+     shader here: about 1.4 times beams. */
+  constellation: `${HEAD}
+vec2 pt(vec2 id, float t){
+  vec2 h = vec2(hash(id), hash(id + 17.3));
+  return id + 0.5 + 0.36 * sin(t * (0.5 + h) + h * 6.2831);
+}
+float seg(vec2 p, vec2 a, vec2 b, float w){
+  vec2 pa = p - a, ba = b - a;
+  float k = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
+  float d = length(pa - ba * k);
+  return (1.0 - smoothstep(0.0, w, d)) * smoothstep(1.55, 0.5, length(ba));
+}
+void main(){
+  vec2 q = gl_FragCoord.xy / u_res.y * 6.0;
+  float t = u_t * 0.6 * u_speed;
+  float w = 6.0 * 1.6 / u_res.y;
+  vec2 id = floor(q), c = pt(id, t);
+  float ln = 0.0, dots = 0.0;
+  for(int y = -1; y <= 1; y++){
+    for(int x = -1; x <= 1; x++){
+      vec2 n = pt(id + vec2(float(x), float(y)), t);
+      if(x != 0 || y != 0) ln = max(ln, seg(q, c, n, w));
+      float d = length(q - n);
+      dots += exp(-d * d * 900.0) + 0.14 * exp(-d * 9.0);
+    }
+  }
+  vec2 a = pt(id + vec2(0, 1), t), b = pt(id + vec2(1, 0), t);
+  vec2 e = pt(id - vec2(0, 1), t), g = pt(id - vec2(1, 0), t);
+  ln = max(ln, max(max(seg(q, a, b, w), seg(q, b, e, w)), max(seg(q, e, g, w), seg(q, g, a, w))));
+  float uvy = gl_FragCoord.y / u_res.y;
+  vec3 col = u_c1 * (0.22 + 0.2 * uvy) + u_c2 * ln * 0.5 + u_c3 * dots * 0.75;
+  gl_FragColor = vec4(col * u_amount, 1.0);
+}`,
+
+  /* Liquid metal: space folded over itself five times, with narrow highlights. */
+  metal: `${HEAD}
+void main(){
+  vec2 p = (gl_FragCoord.xy - 0.5 * u_res) / u_res.y * 2.6;
+  float t = u_t * 0.22 * u_speed;
+  for(int i = 1; i < 6; i++){
+    float fi = float(i);
+    p.x += 0.62 / fi * sin(fi * 1.6 * p.y + t + fi * 1.9);
+    p.y += 0.55 / fi * cos(fi * 1.4 * p.x - t * 0.8 + fi * 0.7);
+  }
+  float v = 0.5 + 0.5 * sin(p.x * 1.7 + p.y * 1.3);
+  float w = 0.5 + 0.5 * cos(p.x * 2.3 - p.y);
+  vec3 col = mix(u_c1 * 0.2, u_c2 * 0.85, smoothstep(0.15, 0.95, v));
+  col = mix(col, u_c1 * 0.3, smoothstep(0.55, 0.95, w) * 0.7);
+  col += (u_c3 * 0.8 + 0.12) * pow(v, 14.0) * 0.8;
+  gl_FragColor = vec4(col * u_amount, 1.0);
+}`,
+
+  /* Dark stone with two sets of glowing veins. */
+  marble: `${HEAD}
+void main(){
+  vec2 q = gl_FragCoord.xy / u_res.y;
+  float t = u_t * 0.035 * u_speed;
+  float n = fbm(q * 1.8 + vec2(t, -t));
+  float m = fbm(q * 2.6 + n * 1.6 - t * 0.7 + 7.0);
+  float v = abs(sin(q.x * 2.2 + q.y * 3.1 + n * 7.0));
+  float z = abs(sin(q.x * 4.0 - q.y * 2.4 + m * 9.0));
+  vec3 col = mix(u_c1 * 0.22, u_c1 * 0.95, m);
+  col = mix(col, u_c2 * 0.7, smoothstep(0.45, 0.8, n) * 0.55);
+  col += u_c3 * pow(1.0 - v, 9.0) * 0.6 + u_c2 * pow(1.0 - z, 12.0) * 0.45;
+  gl_FragColor = vec4(col * u_amount, 1.0);
+}`,
+
+  /* Rings from drops landing on still water, each in a new place every time. */
+  ripples: `${HEAD}
+void main(){
+  float ar = u_res.x / u_res.y;
+  vec2 q = gl_FragCoord.xy / u_res.y;
+  float t = u_t * 0.2 * u_speed, h = 0.0;
+  for(int i = 0; i < 8; i++){
+    float fi = float(i), ph = t + fi * 0.125 + hash(vec2(fi, 2.0)) * 0.08;
+    float k = floor(ph), a = fract(ph);
+    vec2 c = vec2(hash(vec2(fi, k)) * ar, hash(vec2(k + 5.0, fi + 9.0)));
+    float d = length(q - c) - a * 0.75;
+    h += sin(d * 75.0) * exp(-abs(d) * 17.0) * (1.0 - a) * (1.0 - a) * smoothstep(0.0, 0.05, a);
+  }
+  vec3 col = mix(u_c1 * 0.75, u_c1 * 0.3, q.y) + u_c2 * 0.1;
+  col += u_c2 * max(h, 0.0) * 0.75 + u_c3 * pow(max(h, 0.0), 2.0) * 0.7;
+  col *= 1.0 - 0.35 * clamp(-h, 0.0, 1.0);
+  gl_FragColor = vec4(col * u_amount, 1.0);
+}`,
+
+  /* Five layers of flakes, the near ones larger and faster. */
+  snow: `${HEAD}
+void main(){
+  vec2 q = gl_FragCoord.xy / u_res.y;
+  float t = u_t * 0.3 * u_speed;
+  vec3 col = mix(u_c1 * 0.8, u_c1 * 0.25, q.y) + u_c2 * 0.12 * (1.0 - q.y);
+  for(int i = 0; i < 5; i++){
+    float fi = float(i), sc = 17.0 - fi * 3.0;
+    vec2 p = q * sc;
+    p.y += t * (1.2 + fi * 0.45);
+    p.x += sin(p.y * 0.35 + fi * 2.0 + t * 0.4) * 0.6 + fi * 3.7;
+    vec2 id = floor(p), f = fract(p) - 0.5;
+    float h = hash(id + fi * 13.0), g = hash(id + 7.7 + fi);
+    vec2 o = (vec2(h, g) - 0.5) * 0.6;
+    float r = 0.035 + 0.06 * g;
+    float blur = 0.03 + fi * 0.012;
+    float fl = 1.0 - smoothstep(r - blur, r + blur, length(f - o));
+    col += mix(u_c3, vec3(1.0), 0.55) * fl * step(0.45, h) * (0.22 + fi * 0.1);
+  }
+  gl_FragColor = vec4(col * u_amount, 1.0);
+}`,
 };
 
 export const SHADER_NAMES = Object.keys(SHADERS);
 
 /* Shaders with nothing sharp in them: drawn at half resolution and stretched,
    which the eye cannot tell apart and the GPU does in a quarter of the work.
-   beams, grid, stars and waves have hairlines and points, so they stay at
-   full size. */
-const SOFT = new Set(['aurora', 'curtains', 'mesh', 'plasma', 'smoke', 'cells']);
+   The rest have hairlines and points, so they stay at full size. */
+const SOFT = new Set(['aurora', 'curtains', 'mesh', 'plasma', 'smoke', 'cells', 'metal', 'marble', 'ripples']);
 
 /* Nothing in any shader moves fast enough to need more. Without a cap the
    loop ran at the monitor's refresh rate — 144 full-screen passes a second
