@@ -53,7 +53,11 @@ export function bgPickerButton(value, onPick) {
     el('span', { class: 'bg-current-act', text: t('Change') }));
   if (!SHADER_NAMES.includes(value)) value = 'aurora';   // what bg.js draws for a name it does not know
   show();
-  btn.addEventListener('click', () => openBgPicker(value, (name) => { value = name; show(); onPick(name); }));
+  let dismiss;
+  btn.addEventListener('click', () => {
+    dismiss = openBgPicker(value, (name) => { value = name; show(); onPick(name); });
+  });
+  btn.dispose = () => dismiss?.();
   return btn;
 }
 
@@ -72,9 +76,9 @@ function openBgPicker(value, onPick) {
   const showCurrent = () => tiles.find(([name]) => name === value)?.[1].scrollIntoView({ block: 'nearest' });
 
   if (isPhone()) {
-    openSheet({ title: t('Background'), content: groups, done: true, className: 'bg-sheet' });
+    const sheet = openSheet({ title: t('Background'), content: groups, done: true, className: 'bg-sheet' });
     showCurrent();
-    return;
+    return () => sheet.close();
   }
 
   const dlg = el('dialog', { class: 'bg-dialog', 'aria-labelledby': 'bg-dialog-title' },
@@ -95,4 +99,5 @@ function openBgPicker(value, onPick) {
   dlg.showModal();
   tiles.find(([name]) => name === value)?.[1].focus();
   showCurrent();
+  return () => { if (dlg.open) dlg.close(); };
 }

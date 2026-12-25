@@ -13,6 +13,7 @@ import { $, el, fmt, fmtResult, fmtDate, download, parseScrambleList, copy } fro
 import { PRESETS, TIMER_FONTS, SCRAMBLE_FONTS, UI_FONTS, DEFAULTS, exportTheme, importTheme,
          parseGradient, buildGradient, albumTint, liquidGlassOK, themeColors, TEXT_COLOR_KEYS } from './theme.js';
 import { bgPickerButton } from './bg-picker.js';
+import { BACKGROUND_KEYS, noteBackgroundEdit } from './appearance-sync.js';
 import { summarize, byCase, eff, DNF, isMoveResult, bestAvg, currentAvg, bpaWpa, statWindow, bldSummary, relaySummary,
          groupStats, byHourOfDay, bySittingPosition, MIN_GROUP, SITTING_GAP_MS,
          consistencySeries, CONS_SPREAD, sessionReport, isVirtualSolve, virtualTps, virtualTpsStats } from './stats.js';
@@ -492,12 +493,16 @@ export function buildAppearance(app, searchQuery = '') {
 
     /* background */
     const bgExtra = el('div', { class: 'group' });
+    let disposePicker = null;
     const renderBgExtra = () => {
+      disposePicker?.(); disposePicker = null;
       bgExtra.innerHTML = '';
       const m = app.settings.bgMode;
       if (m === 'shader') {
+        const picker = bgPickerButton(S.bgShader, v => set('bgShader', v));
+        disposePicker = picker.dispose;
         bgExtra.append(
-          row(t('Pattern'), bgPickerButton(S.bgShader, v => set('bgShader', v))),
+          row(t('Pattern'), picker),
           row('Speed', slider(S.bgSpeed, 0, 3, .05, v => set('bgSpeed', v), v => v.toFixed(2) + '×')),
           row('Brightness', slider(S.bgAmount, 0, 2, .05, v => set('bgAmount', v), v => v.toFixed(2))),
         );
@@ -766,6 +771,7 @@ export function buildAppearance(app, searchQuery = '') {
                 try {
                   const data = JSON.parse(await f.files[0].text());
                   importTheme(app.settings, data);
+                  BACKGROUND_KEYS.filter(key => key in data).forEach(key => noteBackgroundEdit(app.settings, key));
                   app.applyAll(); app.persist();
                   closeDrawer(); toast('Theme applied', { kind: 'good' });
                 } catch (e) { toast(e.message, { kind: 'bad' }); }
@@ -777,7 +783,21 @@ export function buildAppearance(app, searchQuery = '') {
       ),
     );
     mountSettingsSearch(body, { query: searchQuery });
-    return puzzleColors.dispose;
+    // A cloud update changes the renderer immediately. Keep the open controls
+    // truthful too, retaining the search and scroll position.
+    const refresh = () => {
+      if (drawerName() !== 'Appearance') return;
+      const query = body.querySelector('.settings-search-input')?.value || '';
+      const scroll = body.scrollTop;
+      openDrawer('Appearance', buildAppearance(app, query));
+      body.scrollTop = scroll;
+    };
+    addEventListener('tt-background-settings', refresh);
+    return () => {
+      disposePicker?.();
+      puzzleColors.dispose();
+      removeEventListener('tt-background-settings', refresh);
+    };
   };
 }
 
