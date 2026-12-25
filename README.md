@@ -145,9 +145,11 @@ Five sources, one at a time, chosen in Settings → Timing input:
   [the demo instructions](docs/smart-cube-demo.md) and
   [capture and analysis details](docs/smart-cube-implementation.md).
 
-Bluetooth smart timers are deliberately **not** supported. Every model speaks its own
-encrypted protocol, and code that has never been tested on one would be a button that fails silently.
-The aux route works with any Stackmat, which is what those timers imitate anyway.
+For a **GAN Smart Timer**, select **GAN Bluetooth** under **Where times come from**.
+Close Settings, click **Connect** below the clock and choose the GAN-ST device in Chrome
+on desktop or Android. Space starts optional inspection. Reset or disconnect during a
+solve cancels it. The final time comes directly from the timer. Tested by replaying
+GAN-STv420D notifications. Races and daily challenges keep their own input settings.
 
 ### Around the clock
 
@@ -1115,7 +1117,7 @@ enforced: [ADMIN.md](ADMIN.md).
 
 ## Not in this version
 
-Bluetooth smart timers and smart-cube protocols other than GAN and the MoYu WeiLong V11 AI preview.
+Other Bluetooth timers and smart-cube protocols other than GAN and the MoYu WeiLong V11 AI preview.
 
 Fewest Moves has no NISS helper, insertion finder or skeleton tools. It gives you the
 clock, the box, the move count and an honest verdict; the thinking is yours. It is also

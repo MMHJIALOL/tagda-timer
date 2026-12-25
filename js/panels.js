@@ -1301,6 +1301,7 @@ export function buildSettings(app, searchQuery = '') {
     const timingInputs = chips([
       { value:'timer', label:t('Keyboard') },
       { value:'manual', label:t('Type them') },
+      { value:'gan', label:t('GAN Bluetooth') },
       { value:'stackmat', label:t('Stackmat (aux)') },
       { value:'virtual', label:t('Virtual cube') },
     ], S.inputMode || 'timer', value => {
@@ -1349,7 +1350,7 @@ export function buildSettings(app, searchQuery = '') {
 
       group(t('Timing input'),
         row(t('Where times come from'), timingInputs,
-          t('the spacebar, a time you type in, a Stackmat, or a cube you turn with the keyboard')),
+          t('the spacebar, a typed time, a GAN Bluetooth timer, a Stackmat, or a virtual cube')),
         S.inputMode === 'virtual'
           ? el('div', { class: 'hint-note', html:
               t('Turn the cube with your saved keys under <b>Virtual cube</b> below. The first turn starts the clock and a solved cube stops it; <b>Space</b> starts inspection, <b>Esc</b> resets. Arrow keys change the camera. While it is on, mapped keys turn the cube instead of opening shortcuts. For 2x2 to 7x7 only') +
@@ -1371,7 +1372,7 @@ export function buildSettings(app, searchQuery = '') {
               t('Run a 3.5&nbsp;mm cable from the timer&rsquo;s data port to this machine&rsquo;s <b>microphone</b> input and allow the microphone when asked. The bar under the clock says whether packets are actually arriving — if it stays on &ldquo;no signal&rdquo;, raise the input level in your sound settings and check the cable is in the mic socket, not line-out.') })
           : null,
         el('div', { class: 'hint-note', html:
-            t('<b>Bluetooth smart timers are not supported.</b> Every model (GAN, QiYi, MoYu) speaks its own encrypted protocol, and shipping an implementation that has never been near the hardware would just be a button that fails silently. The aux route above works with any Stackmat, which is what the Bluetooth timers emulate anyway.') }),
+            t('For a GAN Smart Timer, select <b>GAN Bluetooth</b>, close Settings and click <b>Connect</b> under the clock. Choose your GAN-ST device in Chrome on desktop or Android. Press Space for inspection if enabled. Races and daily challenges use their own input settings.') }),
       ),
 
       group(t('Bluetooth cube'), bluetooth.element),

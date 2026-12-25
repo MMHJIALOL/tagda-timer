@@ -54,3 +54,5 @@ tools/verify-gan-carry4-main.mjs
 tools/verify-gan-carry4-disconnect.mjs
 tools/verify-gan-carry4-upgrade.mjs
 js/gan-carry4.check.mjs
+
+tools/verify-gan-timer.mjs

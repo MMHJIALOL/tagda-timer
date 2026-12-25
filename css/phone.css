@@ -430,7 +430,7 @@ body.ph #timer-hint {
   font-size: 12.5px; letter-spacing: 0; color: var(--text-faint);
 }
 body.ph #phase-readout, body.ph #phase-live, body.ph #relay-now,
-body.ph #pace-ghost, body.ph #hold-bar, body.ph #manual-entry, body.ph #stackmat-bar { order: 5; margin-top: 14px; }
+body.ph #pace-ghost, body.ph #hold-bar, body.ph #manual-entry, body.ph #gan-bar, body.ph #stackmat-bar { order: 5; margin-top: 14px; }
 body.ph #pace-ghost { width: min(320px, 80vw); }
 /* Fewest Moves puts its hour and its solution where the timer's buttons go. */
 body.ph .fmc-zone { order: 3; margin-top: 20px; width: 100%; }

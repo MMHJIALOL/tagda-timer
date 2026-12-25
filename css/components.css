@@ -2348,7 +2348,9 @@ body.focus #mascot { opacity: 0; pointer-events: none; transition: opacity 220ms
 }
 
 /* ---------------- Stackmat status ---------------- */
-#stackmat-bar {
+#timer-display.gan-ready { color: var(--t-ready); }
+#timer-display.gan-hands { color: var(--t-holding); }
+#gan-bar, #stackmat-bar {
   display: inline-flex; align-items: center; gap: 9px;
   margin-top: 14px; padding: 7px 14px; border-radius: 999px;
   font-family: var(--font-ui); font-size: .74rem; color: var(--text-dim);
@@ -2356,7 +2358,7 @@ body.focus #mascot { opacity: 0; pointer-events: none; transition: opacity 220ms
   border: 1px solid var(--border);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-#stackmat-bar[hidden] { display: none; }
+#gan-bar[hidden], #stackmat-bar[hidden] { display: none; }
 .sm-dot {
   width: 8px; height: 8px; border-radius: 50%; flex: none;
   background: var(--text-faint);

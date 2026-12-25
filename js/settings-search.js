@@ -10,7 +10,7 @@ const ALIASES = [
   ['Bluetooth cube', 'smart cube connect pair pairing gan moyu wireless device hardware battery bluetooth cubo conectar'],
   ['WCA inspection', 'countdown preparation warmup pre solve 15 seconds penalty'],
   ['Callouts', 'sound audio voice beep warning alert inspection countdown sonido voz pitido aviso'],
-  ['Where times come from', 'input manual entry typing keyboard spacebar hardware stackmat microphone aux virtual cube'],
+  ['Where times come from', 'input manual entry typing keyboard spacebar hardware bluetooth gan smart timer stackmat microphone aux virtual cube'],
   ['Virtual cube', 'keyboard remap remapping bindings keymap layout camera angle tilt size orientation csTimer'],
   ['Viewing height', 'camera latitude elevation pitch tilt'],
   ['Viewing angle', 'camera longitude yaw rotate perspective'],

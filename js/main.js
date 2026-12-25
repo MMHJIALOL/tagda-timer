@@ -1,3 +1,4 @@
+import { ganTimerInput } from './gan-timer.js';
 import { pickerGroups, selectSession, pinButton, chooseEventSession } from './session-picker.js';
 import { restorePreset } from './settings-presets.js';
 import { t, translateDOM } from './i18n.js';
@@ -572,6 +573,7 @@ window.addEventListener('tt-celebrate', (e) => bg.throttle(e.detail.on ? 20 : 0)
 const cube = new CubeView($('#cube-holder'), $('#cube-fallback'));
 let previewBooted = false, previewStarting = null;   // see syncPreviewCube
 let timer = null;
+let syncGanTimer;
 let cubeDrag = null;
 const enableWidgets = wireWidgets();
 
@@ -4739,6 +4741,11 @@ function applyInputView() {
   const bar = $('#stackmat-bar');
   if (form) form.hidden = mode !== 'manual';
   if (bar) bar.hidden = mode !== 'stackmat';
+  if (timer) {
+    syncGanTimer ??= ganTimerInput(timer, () => inputMode() === 'gan' && !movesMode()
+      && !stackmatShut() && !modalOpen() && !!app.scramble?.scramble);
+    syncGanTimer(mode === 'gan' && !movesMode());
+  }
   const hint = $('#timer-hint');
   if (hint) hint.hidden = mode !== 'timer' && mode !== 'virtual';
   updateHint();
@@ -6591,7 +6598,7 @@ function wireInput() {
      (see wireStackmat), and Escape cancels as usual. */
   let smSpace = false;
   document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || inputMode() !== 'stackmat' || isTyping() || modalOpen()) return;
+    if (e.code !== 'Space' || !['stackmat', 'gan'].includes(inputMode()) || isTyping() || modalOpen()) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();

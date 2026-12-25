@@ -879,7 +879,7 @@ function renderMore() {
   const cs = getComputedStyle(document.documentElement);
   const swatches = el('span', { class: 'ph-swatches', 'aria-hidden': 'true' },
     ...['--accent', '--accent-2', '--surface'].map(v => el('i', { style: `background:${cs.getPropertyValue(v).trim()}` })));
-  const input = { timer: t('Touch'), manual: t('Type them'), stackmat: t('Stackmat (aux)'), virtual: t('Virtual cube'), smart:t('Smart cube') }[S.inputMode || 'timer'] || t('Touch');
+  const input = { timer: t('Touch'), manual: t('Type them'), gan: t('GAN Bluetooth'), stackmat: t('Stackmat (aux)'), virtual: t('Virtual cube'), smart:t('Smart cube') }[S.inputMode || 'timer'] || t('Touch');
   const gear = A.gear?.activeId ? ($('#gear-label')?.textContent || '') : t('None');
   const row = (icon, label, value, onclick) => el('button', { class: 'ph-row', type: 'button', onclick },
     el('span', { class: 'ph-row-ico', html: icon, 'aria-hidden': 'true' }),
