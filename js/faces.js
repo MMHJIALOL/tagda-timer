@@ -3,13 +3,13 @@
 
    sync-ui.js lets you swap the Google picture for one you upload. That one
    is a few-KB data: URL in `settings.avatar`, synced to
-   users/<uid>/settings with the rest of your settings, so for a long time
+   the shared account profile, so for a long time
    only your own top bar could show it. A board row's or chat message's
    `photo` cannot carry it: the rules pin that field to Google's avatar host,
    because it becomes an <img> in everybody else's browser.
 
    So the Scramble of the Day board and chat ask for it separately, by uid.
-   The rules let a signed-in reader see users/<uid>/settings/avatar and
+   The rules let a signed-in reader see the bounded avatar value (including legacy) and
    nothing else under settings, and only while it is a string of at most
    AVATAR_MAX_LEN, so one oversized value cannot make every viewer of a
    board download it. Anyone who never uploaded one, and every row while the
@@ -54,8 +54,11 @@ export function lookupFace(uid) {
   if (known.has(uid)) return Promise.resolve(known.get(uid));
   if (!asking.has(uid)) {
     asking.set(uid, getDatabaseHandle()
-      .then(({ db, ref, get }) => get(ref(db, `users/${uid}/settings/avatar`)))
-      .then(s => safeAvatar(s.val()), () => '')
+      .then(async ({ db, ref, get }) => {
+        const field = await get(ref(db, `users/${uid}/settingsV2/shared/fields/avatar/json`));
+        if (field.exists()) return safeAvatar(JSON.parse(field.val()));
+        return safeAvatar((await get(ref(db, `users/${uid}/settings/avatar`))).val());
+      }).catch(() => '')
       .then(face => { known.set(uid, face); asking.delete(uid); return face; }));
   }
   return asking.get(uid);

@@ -11,7 +11,7 @@ import { t, lang, setLang } from './i18n.js';
 
 import { $, el, fmt, fmtResult, fmtDate, download, parseScrambleList, copy } from './util.js';
 import { PRESETS, TIMER_FONTS, SCRAMBLE_FONTS, UI_FONTS, DEFAULTS, exportTheme, importTheme,
-         parseGradient, buildGradient, albumTint, liquidGlassOK, themeColors, TEXT_COLOR_KEYS } from './theme.js';
+         parseGradient, buildGradient, albumTint, liquidGlassOK, themeColors, TEXT_COLOR_KEYS, THEME_KEYS } from './theme.js';
 import { bgPickerButton } from './bg-picker.js';
 import { BACKGROUND_KEYS, noteBackgroundEdit } from './appearance-sync.js';
 import { summarize, byCase, eff, DNF, isMoveResult, bestAvg, currentAvg, bpaWpa, statWindow, bldSummary, relaySummary,
@@ -772,7 +772,7 @@ export function buildAppearance(app, searchQuery = '') {
                   const data = JSON.parse(await f.files[0].text());
                   importTheme(app.settings, data);
                   BACKGROUND_KEYS.filter(key => key in data).forEach(key => noteBackgroundEdit(app.settings, key));
-                  app.applyAll(); app.persist();
+                  app.applyAll(); app.persist({ keys: THEME_KEYS.filter(key => key in data) });
                   closeDrawer(); toast('Theme applied', { kind: 'good' });
                 } catch (e) { toast(e.message, { kind: 'bad' }); }
               });
@@ -2951,7 +2951,7 @@ export function buildCases(app) {
     };
     const commit = () => {
       app.settings.allowedCases[modeId] = [...allowed];
-      app.persist();
+      app.persist({ keys: ['allowedCases'] });
       app.refreshQueue();
     };
 

@@ -32,7 +32,7 @@ const STAMP = '/__sw-filled-at';
 const PRECACHE = ['/', '/index.html',
   '/css/smart-cube.css?v=193', '/js/smart-cube.js', '/js/smart-cube-core.js', '/js/smart-cube-preview.js', '/js/smart-cube-scramble.js',
   '/js/smart-cube-analysis.js', '/js/smart-cube-algorithms.js', '/js/smart-cube-gyro.js', '/js/cube3.js',
-  '/js/sync-auth.js', '/js/sync.js', '/js/sync-queue.js', '/js/inspection-setting.js',
+  '/js/sync-auth.js', '/js/sync.js', '/js/sync-queue.js', '/js/settings-schema.js', '/js/settings-sync.js', '/js/inspection-setting.js',
   '/js/stats-share-client.js', '/js/stats-share-ui.js',
   '/js/algs.js', '/js/algsets.js', '/vendor/gan/gan-3.0.2.js',
   '/vendor/moyu/moyu.js'];

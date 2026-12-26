@@ -48,6 +48,11 @@ const send = async (path, value) => {
 export const set = (target, value) => send(target.path, value);
 export const remove = target => send(target.path, null);
 export const update = (target, values) => send(target.path, values);
+export const runTransaction = async (target, change) => {
+  const next = change(cloud.data[target.path] ?? null);
+  if (next !== undefined) await send(target.path, next);
+  return { committed: next !== undefined, snapshot: snapshot(cloud.data[target.path]) };
+};
 export const onChildAdded = () => () => {};
 export const onChildChanged = () => () => {};
 export const onChildRemoved = () => () => {};
@@ -63,34 +68,38 @@ try {
   await page.waitForFunction(() => window.tagdatimer?.scramble?.scramble);
   await page.evaluate(async () => (await import('/js/sync.js')).initSync());
   await page.evaluate(async () => (await import('/js/sync-auth.js')).signIn());
-  await page.waitForFunction(() => !!window.__cloud?.listeners?.['users/health-test-user/settings']);
-  await page.waitForFunction(async () => (await import('/js/sync.js')).getSyncStatus().state === 'up-to-date');
-  await page.evaluate(async () => tagdatimer.setSetting('inspection', false));
-  await page.waitForFunction(async () => (await import('/js/sync.js')).getSyncStatus().state === 'up-to-date');
+  await page.waitForFunction(() => !!window.__cloud?.listeners?.['users/health-test-user/learn']);
+  await page.evaluate(async () => { window.sync = await import('/js/sync.js'); });
+  await page.waitForFunction(() => sync.getSyncStatus().state === 'up-to-date');
+  await page.evaluate(async () => {
+    __cloud.sends.length = 0;
+    await tagdatimer.setSetting('inspection', false);
+  });
+  await page.waitForFunction(() => sync.getSyncStatus().pending === 0);
   const local = await page.evaluate(() => ({ event: tagdatimer.settings.event,
-    inspectionUpdatedAt: tagdatimer.settings.inspectionUpdatedAt }));
+    sends: __cloud.sends.filter(s => s.path.includes('/settings')) }));
+  assert.equal(local.sends.length, 1);
+  assert.equal(local.sends[0].path, 'users/health-test-user/settingsV2/shared');
+  assert.equal(local.sends[0].value.fields.inspection.json, 'false');
   await page.evaluate(() => {
     __cloud.sends.length = 0;
-    __cloud.listeners['users/health-test-user/settings']({ exists: () => true,
-      val: () => ({ inspection: true, theme: 'vaporwave', event: '222' }) });
+    window.deliver = (revision, theme, inspection, rev) => {
+      const shared = { version: 2, revision, fields: {
+        theme: { json: JSON.stringify(theme), rev: revision, op: 'theme' + revision },
+        inspection: { json: JSON.stringify(inspection), rev, op: 'inspection' + rev },
+        event: { json: '"222"', rev, op: 'event' },
+      } };
+      __cloud.listeners['users/health-test-user/settingsV2']({ val: () => ({ shared }) });
+    };
+    deliver(2, 'vaporwave', false, 1);
   });
   await page.waitForFunction(() => tagdatimer.settings.theme === 'vaporwave');
+  await page.evaluate(() => deliver(1, 'paper', true, 1));
   assert.equal(await page.evaluate(() => tagdatimer.settings.inspection), false);
   assert.equal(await page.evaluate(() => tagdatimer.settings.event), local.event);
-  await page.waitForFunction(() => __cloud.sends.some(s => s.path === '' &&
-    s.value['users/health-test-user/settings/inspection'] === false));
-  await page.waitForFunction(async () => (await import('/js/sync.js')).getSyncStatus().state === 'up-to-date');
-  const sends = await page.evaluate(() => __cloud.sends);
-  assert.equal(sends.length, 1);
-  assert.deepEqual(Object.keys(sends[0].value).sort(), [
-    'users/health-test-user/settings/inspection', 'users/health-test-user/settings/inspectionUpdatedAt']);
-  assert.equal(sends[0].value['users/health-test-user/settings/inspectionUpdatedAt'], local.inspectionUpdatedAt);
-  console.log('PASS real sync listener rejects stale inspection and queues only its two-field correction');
-  await page.evaluate(revision => {
-    __cloud.sends.length = 0;
-    __cloud.listeners['users/health-test-user/settings']({ exists: () => true,
-      val: () => ({ inspection: true, inspectionUpdatedAt: revision + 1, theme: 'ice', event: '222' }) });
-  }, local.inspectionUpdatedAt);
+  assert.deepEqual(await page.evaluate(() => __cloud.sends), []);
+  console.log('PASS real sync listener rejects stale inspection without writing back a snapshot');
+  await page.evaluate(() => deliver(3, 'ice', true, 3));
   await page.waitForFunction(() => tagdatimer.settings.theme === 'ice');
   assert.equal(await page.evaluate(() => tagdatimer.settings.inspection), true);
   assert.equal(await page.evaluate(() => tagdatimer.settings.event), local.event);

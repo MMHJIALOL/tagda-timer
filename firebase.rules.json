@@ -86,6 +86,23 @@
           ".validate": "newData.hasChildren() || !newData.exists()",
           "avatar": { ".read": "auth != null && (!data.exists() || (data.isString() && data.val().length <= 40000))" }
         },
+        "settingsV2": {
+          "$scope": {
+            ".validate": "($scope === 'shared' || $scope === 'desktop' || $scope === 'mobile') && newData.hasChildren(['version','revision','fields']) && newData.child('version').val() === 2 && newData.child('revision').isNumber() && ((!data.exists() && newData.child('revision').val() === 1) || newData.child('revision').val() === data.child('revision').val() + 1)",
+            "initialized": { ".validate": "newData.val() === true" },
+            "version": { ".validate": "newData.val() === 2" },
+            "revision": { ".validate": "newData.isNumber()" },
+            "fields": {
+              "$field": {
+                ".validate": "newData.hasChildren(['rev','op','json']) && newData.child('rev').isNumber() && newData.child('op').isString() && newData.child('op').val().length <= 64 && newData.child('json').isString() && ((!data.exists() && newData.child('rev').val() === 0 && newData.child('op').val() === 'legacy') || newData.child('rev').val() === newData.parent().parent().child('revision').val() || (newData.child('rev').val() === data.child('rev').val() && newData.child('op').val() === data.child('op').val() && newData.child('json').val() === data.child('json').val()))",
+                "json": {
+                  ".read": "auth != null && $scope === 'shared' && $field === 'avatar' && (!data.exists() || (data.isString() && data.val().length <= 40002))"
+                }
+              }
+            },
+            "$other": { ".validate": false }
+          }
+        },
         "learn": { ".validate": "newData.hasChildren() || !newData.exists()" },
 
         "smartCubeDeleted": {

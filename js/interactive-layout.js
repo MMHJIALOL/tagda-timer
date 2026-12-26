@@ -1,3 +1,4 @@
+import { signedInSettings } from './settings-sync.js';
 import { el } from './util.js';
 import { t } from './i18n.js';
 import { GAP, ROW, MAX_ROWS, canPlace, restoreLayout, pixelBox, gridBox, resizeBox, reprojectLayout, isGeneratedLayout } from './layout-grid.js';
@@ -266,7 +267,7 @@ export function initInteractiveLayout(app, { busy, ready = () => true, beforeEdi
       bases: { ...app.settings.widgetLayouts?.bases, [profile]: { ...projected(app.settings.widgetLayouts?.bases?.[profile] || {}), ...structuredClone(bases) } },
       manual: { ...app.settings.widgetLayouts?.manual, [profile]: [...manual] } };
     lastSaved = savedSignature();
-    app.persist({ immediate: true });
+    app.persist({ immediate: true, keys: ['widgetLayouts'] });
   }
 
   function commit(id, box, { resetBase = false } = {}) {
@@ -307,7 +308,7 @@ export function initInteractiveLayout(app, { busy, ready = () => true, beforeEdi
     cancelGesture();
     if (!active) {
       app.settings.widgetLayouts = null; app.settings.interactiveResizing = false;
-      app.persist(); update(); return;
+      app.persist({ keys: ['widgetLayouts', 'interactiveResizing'] }); update(); return;
     }
     undoStack.push(snapshot()); manual.clear();
     layout = restoreLayout(null, specifications(), grid.columns);
@@ -505,7 +506,10 @@ export function initInteractiveLayout(app, { busy, ready = () => true, beforeEdi
       // Resizing a window projects the canonical saved layout without repeatedly
       // rounding and overwriting it. Only an edit or a new widget changes it.
       lastSaved = savedSignature();
-      if (!app.settings.widgetLayouts?.bases?.[profile] || ((widgetsChanged || averagesChanged) && wasActive && !capture)) persist();
+      // Generated geometry is a projection, never an account edit. Guests
+      // retain the existing local editor cache.
+      if (!signedInSettings() && (!app.settings.widgetLayouts?.bases?.[profile]
+          || ((widgetsChanged || averagesChanged) && wasActive && !capture))) persist();
     }
     lastAverages = averageSignature;
     if (!layout[selected]) selected = 'timer';

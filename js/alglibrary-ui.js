@@ -932,7 +932,7 @@ async function init() {
   applyTheme(settings);
   /* Same metronome window as the timer — this is the page you sit on while
      drilling a case to a beat. */
-  mountMetro(settings, () => saveSettings(settings));
+  mountMetro(settings, options => saveSettings(settings, options));
   await loadLibraryPrefs();
 
   readUrl();

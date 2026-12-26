@@ -9,6 +9,7 @@ import { t } from './i18n.js';
    =========================================================== */
 
 import { KV, Assets } from './db.js';
+import { signedInSettings, saveAccountSettings, useSettingsAccount } from './settings-sync.js';
 import { backgroundEdits, commitBackgroundEdits, protectBackgroundEdits } from './appearance-sync.js';
 import { DEFAULT_BLD } from './bldtrace.js';
 import { applyContrast, hexLuma } from './contrast.js';
@@ -344,6 +345,8 @@ export async function loadSettings() {
     s.settingsVersion = SETTINGS_VERSION;
     Object.assign(s, await KV.update('settings', current => mergeInspection(current, s)));
   }
+  const uid = (await import('./sync-auth.js')).persistedAccountId();
+  if (uid && !signedInSettings()) await useSettingsAccount(uid, DEFAULTS).loaded;
   return s;
 }
 
@@ -352,9 +355,23 @@ let saveTimer = null;
 // screen. Keep provenance outside the stored record so that echo cannot undo it.
 const ownSettingsWrites = new WeakSet();
 export const isOwnSettingsWrite = value => ownSettingsWrites.has(value);
-export function saveSettings(s, { immediate = false, replace = false, throwOnError = false } = {}) {
+export function saveSettings(s, { immediate = false, replace = false, throwOnError = false, keys = [] } = {}) {
   clearTimeout(saveTimer);
+  if (signedInSettings()) {
+    const written = backgroundEdits(s);
+    // Navigation is device-local. All portable keys are supplied explicitly.
+    const local = ['event', 'mode', 'sessionId', 'recentSessionIds', 'returnSessionId', 'virtualReturnSession',
+      'raceReturnSession', 'inputMode', 'inspectionUpdatedAt'];
+    return saveAccountSettings(s, [...new Set([...keys, ...local])]).then(saved => {
+      if (saved) inspectionCommitted(saved);
+      commitBackgroundEdits(s, written);
+    }).catch(error => {
+      console.warn('[db] settings save failed', error);
+      if (throwOnError) throw error;
+    });
+  }
   const save = async () => {
+    if (signedInSettings()) return;
     try {
       const pendingBackground = backgroundEdits(s);
       const snapshot = structuredClone(protectBackgroundEdits(s, s));
@@ -703,7 +720,7 @@ export async function applyBackground(bg, s) {
    Theme export / import
    --------------------------------------------------------- */
 
-const THEME_KEYS = [
+export const THEME_KEYS = [
   'theme','density','motion','accent','accent2','bg2','textColor',
   'timerColor','scrambleColor','timesColor','statsColor','textShadow','textShadowBlur','textShadowY',
   'textShadowColor','timesFont','statsFont','timerFont','timerWeight','timerSize','timerGlow',

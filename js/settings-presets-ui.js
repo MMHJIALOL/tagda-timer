@@ -23,7 +23,7 @@ export function buildSettingsPresets(app, defaults) {
   const persist = async presets => {
     const previous = app.settings.settingsPresets;
     app.settings.settingsPresets = presets;
-    try { await app.persist({ immediate: true, throwOnError: true }); }
+    try { await app.persist({ immediate: true, throwOnError: true, keys: ['settingsPresets'] }); }
     catch (error) { app.settings.settingsPresets = previous; throw error; }
     render();
   };

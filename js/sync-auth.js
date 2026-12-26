@@ -244,6 +244,15 @@ export async function signOutUser() {
  * format the worst case is just falling back to loading on first settings
  * open, not a broken sign-in.
  */
+// Offline launches can journal edits under the last persisted account.
+// Actual network access always waits for the SDK's authenticated user.
+export function persistedAccountId() {
+  try {
+    const key = `firebase:authUser:${FIREBASE_CONFIG.apiKey}:${APP_NAME}`;
+    return JSON.parse(localStorage.getItem(key))?.uid || null;
+  } catch { return null; }
+}
+
 export function hasPersistedSession() {
   try {
     return !!localStorage.getItem(`firebase:authUser:${FIREBASE_CONFIG.apiKey}:${APP_NAME}`);
