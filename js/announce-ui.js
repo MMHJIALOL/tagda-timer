@@ -42,13 +42,16 @@ export function annNode(a, as, on = {}, { preview = false } = {}) {
     const later = a.reminder
       ? el('button', { class: 'an-btn ghost', type: 'button', text: t('Maybe later'), onclick: () => on.later?.() })
       : notNow(t('Not now'));
+    // Wrapped's launch fills the screen in the recap's own colours.
+    const full = a.id === 'wrapped-2026';
     const card = el('div', { class: 'an-dlg-card' },
+      full ? el('img', { class: 'an-logo', src: 'assets/logo-512.webp', alt: '', width: 512, height: 512 }) : null,
       raw('h2', { class: 'an-title' }, a.title),
       a.text ? raw('p', { class: 'an-text' }, a.text) : null,
       el('div', { class: 'an-actions' }, go || ok, a.button ? later : null),
       a.reminder ? el('p', { class: 'an-note', text: t('You will only see this once. A reminder stays on the main screen until you close it.') }) : null);
-    if (preview) return el('div', { class: 'an-dlg an-preview' }, card);
-    const dlg = el('dialog', { class: 'an-dlg' }, card);
+    if (preview) return el('div', { class: `an-dlg an-preview${full ? ' an-full' : ''}` }, card);
+    const dlg = el('dialog', { class: `an-dlg${full ? ' an-full' : ''}`, 'aria-label': a.title }, card);
     // Focus the card, not a button, so a stray Space or Enter from solving does not press one.
     card.tabIndex = -1;
     return dlg;

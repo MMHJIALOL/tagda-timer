@@ -66,12 +66,13 @@ export const BUILT_IN = {
     // 7 Oct to 7 Nov 2026, 00:00 IST.
     style: 'card', audience: 'everyone', startAt: 1791311400000, endAt: 1793989800000, maxShows: 3, version: 2,
   },
-  // Tagda Wrapped: a card on its button, 27 Dec 2026 (00:00 IST) to the end of January.
+  // Tagda Wrapped: fills the screen once (announce-ui.js), 27 Dec 2026 (00:00 IST) to the end of January.
+  // Version 1 was a card on its button.
   'wrapped-2026': {
     title: 'Your Tagda Wrapped is here',
     text: 'Your 2026 in cubing: time on the timer, your practice calendar, your events and a card to share. It plays music.',
     button: { label: 'See my Wrapped', action: 'panel', target: 'wrapped' },
-    style: 'card', audience: 'notOpened', startAt: 1798309800000, endAt: 1801440000000, maxShows: 3, version: 1,
+    style: 'popup', audience: 'everyone', startAt: 1798309800000, endAt: 1801440000000, maxShows: 3, version: 2,
   },
 };
 

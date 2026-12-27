@@ -155,7 +155,7 @@ const loadShare = lazy(() => import('./sharedlg.js'), m => (_share = m));
 
 // Neither loading the timer nor opening Statistics should scan every solve.
 // Keep the underlying drawer so closing the story restores its exact state.
-let wrappedPending = false, wrappedOpen = false;
+let wrappedPending = false, wrappedOpen = false, wrappedSeen = false;
 app.openWrapped = async (button) => {
   const lifetime = new AbortController();
   const { signal } = lifetime;
@@ -169,6 +169,7 @@ app.openWrapped = async (button) => {
   }
   wrappedPending = true;
   markOpened('wrapped');
+  wrappedSeen = true;
   let cancelled = false;
   const cancelPending = () => {
     cancelled = true;
@@ -2127,8 +2128,8 @@ function wireAnnouncements() {
       return alt && alt.getBoundingClientRect().width ? alt : null;
     },
     available: (id) => {
-      // Nothing to recap without a solve, and no popup once its week in the bar is over.
-      if (id === 'wrapped') return solves > 0 && wrappedFeatured();
+      // Nothing to recap without a solve, just watched, or its week in the bar is over: no popup.
+      if (id === 'wrapped') return solves > 0 && !wrappedSeen && wrappedFeatured();
       return id !== 'camera' || (replaySupported() && !replayOff());
     },
     signedIn: () => signedIn(),

@@ -156,7 +156,7 @@ def run(p):
     ctx.route('**/*', guard)
     ctx.route_web_socket(re.compile('.*'), ws_guard)
     ctx.add_init_script("""localStorage.setItem('tdt-ann', JSON.stringify({
-      'wrapped-2026': {v: 1, answer: 'dismissed', shows: 3}, 'random-1v1': {v: 2, answer: 'dismissed', shows: 3},
+      'wrapped-2026': {v: 2, answer: 'dismissed', shows: 3}, 'random-1v1': {v: 2, answer: 'dismissed', shows: 3},
       'webcam-replay': {v: 1, answer: 'dismissed', shows: 3},
       feedback: {v: 1, answer: 'dismissed', shows: 1}
     }));""")

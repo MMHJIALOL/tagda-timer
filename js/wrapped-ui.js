@@ -207,8 +207,7 @@ export function openWrapped({ metrics, scope, name = '', onClose, createCard, on
   });
   const exit = button('close', 'Close recap', close, icon('close'));
   const badge = div('badge');
-  const brand = div('brand', el('span', { 'aria-hidden':true, html:
-    '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m12 2 8.7 5v10l-8.7 5-8.7-5V7zM3.3 7 12 12l8.7-5M12 12v10"/></svg>' }),
+  const brand = div('brand', el('img', { src:new URL('../assets/logo-96.png', import.meta.url).href, alt:'', width:32, height:32 }),
     el('span', {}, 'Tagda Timer'));
   const music = createMusic();
   const stage = el('canvas', { class:'tdw-stage', 'aria-hidden':true, hidden:true });
