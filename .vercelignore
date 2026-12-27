@@ -18,3 +18,7 @@ tools/verify-wrapped-share.cjs
 js/wrapped-metrics.check.mjs
 js/wrapped-week.check.mjs
 tools/verify-wrapped-visual.cjs
+
+# Wrapped viewer count regression checks (source-only).
+js/wrapped-views.check.mjs
+tools/verify-wrapped-rules.mjs

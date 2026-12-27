@@ -496,6 +496,15 @@
       }
     },
 
+    "wrappedViews": {
+      "2026": {
+        ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('admins/' + auth.uid).val() === true",
+        "$uid": {
+          ".write": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && auth.uid === $uid && newData.val() === true",
+          ".validate": "newData.val() === true"
+        }
+      }
+    },
     "admins": {
       ".read": "auth != null && auth.token.firebase.sign_in_provider === 'google.com' && root.child('admins/' + auth.uid).val() === true",
       "$uid": { ".read": "auth != null && auth.uid === $uid" }

@@ -1,6 +1,11 @@
 /* Spanish for Tagda Timer. Keys are the English source text exactly as it is
    written in js/ and in the HTML; {name} placeholders are filled by t(). */
 export const es = {
+  "Wrapped {year}": "Wrapped {year}",
+  "unique viewers": "usuarios únicos",
+  "Signed-in accounts, all time": "Cuentas con sesión iniciada, total histórico",
+  "Wrapped count unavailable. Refresh to try again.": "El total de Wrapped no está disponible. Actualiza para volver a intentarlo.",
+  "Showing the last count. Refresh to try again.": "Se muestra el último total. Actualiza para volver a intentarlo.",
   "Solve animations": "Animaciones de tiempos",
   "animate desktop +2, DNF and delete edits": "animar los cambios de +2, DNF y borrado en escritorio",
   "Solve animation speed": "Velocidad de animación de tiempos",
