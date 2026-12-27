@@ -21,11 +21,11 @@ test('a late first visit gets its own week, but nobody passes January', () => {
 test('blocked storage keeps it on', () => {
   assert.equal(wrappedFeatured(start, { getItem() { throw new Error('denied'); } }), true);
 });
-test('its popup comes before the older cards, and stops once answered or opened', () => {
+test('its popup comes before the older cards, shows again after the old card, and stops once answered', () => {
   const all = allAnnouncements(null, (_, key) => (key === 'endAt' ? start - DAY : '')), who = { opened: new Set() };
   assert.equal(all['wrapped-2026'].button.target, 'wrapped');
   assert.equal(pick(all, {}, who, start).a.id, 'wrapped-2026');
   const v = BUILT_IN['wrapped-2026'].version;
   assert.notEqual(pick(all, { 'wrapped-2026': { v, answer: 'dismissed' } }, who, start)?.a.id, 'wrapped-2026');
-  assert.notEqual(pick(all, {}, { opened: new Set(['wrapped']) }, start)?.a.id, 'wrapped-2026');
+  assert.equal(pick(all, { 'wrapped-2026': { v: 1, answer: 'dismissed' } }, who, start).as, 'popup');
 });

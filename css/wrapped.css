@@ -55,7 +55,7 @@ dialog.tdw-dialog {
   font:600 14px/1.35 var(--tdw-display);
 }
 .tdw-brand { gap:8px; white-space:nowrap; }
-.tdw-brand svg { display:block; }
+.tdw-brand img { display:block; width:32px; height:32px; }
 .tdw-kicker { color:var(--tdw-muted); }
 .tdw-nav {
   border-top:1px solid var(--tdw-line);

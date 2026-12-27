@@ -75,6 +75,40 @@ body.sotd .an-card { z-index: 95; }
 .an-actions { display: flex; gap: 10px; flex-wrap: wrap; }
 .an-actions .an-btn { height: auto; padding: 10px 18px; font-size: .9rem; }
 
+/* ---- Wrapped's launch: the whole screen, in the recap's colours (css/wrapped.css) ---- */
+.an-dlg.an-full { width: 100%; height: 100%; max-width: none; max-height: none; margin: 0; background: #ece9e2; color: #2a2a2e; }
+.an-full .an-dlg-card {
+  min-height: 100%; box-sizing: border-box; border: 0; border-radius: 0; box-shadow: none; background: none;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center;
+  padding: calc(24px + env(safe-area-inset-top)) 24px calc(32px + env(safe-area-inset-bottom));
+}
+.an-full .an-logo { width: min(52vw, 34vh, 300px); height: auto; margin-bottom: clamp(16px, 3.5vh, 36px); }
+.an-full .an-title {
+  margin: 0 0 14px; max-width: 13ch; color: #2a2a2e; font-weight: 800; letter-spacing: -.045em; line-height: 1.02;
+  font-size: clamp(38px, min(9.5vw, 10vh), 84px); text-wrap: balance;
+}
+.an-full .an-text { margin: 0 0 clamp(20px, 4vh, 36px); max-width: 44ch; color: #414145; font-size: clamp(16px, 1.4vw, 19px); text-wrap: balance; }
+.an-full .an-actions { justify-content: center; gap: 12px; }
+.an-full .an-btn { min-height: 52px; padding: 0 26px; border-radius: 12px; font-size: 1rem; color: #2a2a2e; border-color: #aeaca8; }
+.an-full .an-btn:hover { color: #2a2a2e; border-color: #2a2a2e; }
+.an-full .an-btn.primary { color: #f6f4ee; background: #a9474c; border-color: #a9474c; }
+.an-full .an-btn.primary:hover { color: #fff; background: #953c41; }
+.an-full .an-btn:focus-visible { outline: 3px solid #2a2a2e; outline-offset: 3px; }
+/* Small phones, and a phone on its side: everything on one screen. */
+@media (max-height: 600px) {
+  .an-full .an-dlg-card { padding-block: 16px; }
+  .an-full .an-logo { width: min(36vw, 24vh); margin-bottom: 12px; }
+  .an-full .an-title { font-size: clamp(30px, 8.5vh, 48px); max-width: none; margin-bottom: 10px; }
+  .an-full .an-text { margin-bottom: 16px; }
+  .an-full .an-btn { min-height: 46px; padding: 0 18px; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-motion="off"]) .an-full:not(.an-preview) .an-dlg-card > * { animation: anIn 520ms var(--ease-back, ease) backwards; }
+  :root:not([data-motion="off"]) .an-full .an-dlg-card > :nth-child(2) { animation-delay: 90ms; }
+  :root:not([data-motion="off"]) .an-full .an-dlg-card > :nth-child(3) { animation-delay: 160ms; }
+  :root:not([data-motion="off"]) .an-full .an-dlg-card > :nth-child(4) { animation-delay: 230ms; }
+}
+
 /* ---- pill: on the main screen, until crossed out ---- */
 .an-pill {
   position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5;
