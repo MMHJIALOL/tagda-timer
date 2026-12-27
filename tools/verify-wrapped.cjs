@@ -173,7 +173,8 @@ async function run(browser, { label, width, height, count, signed = false, offli
         const original = proto[method];
         proto[method] = function (...args) {
           // The pre-existing ScrambleQueue warms other puzzles in the background.
-          if (!(method === 'setItem' && args[0] === 'tagda.readyScrambles'))
+          // tdt-opened only notes that Wrapped was seen, so its popup stops.
+          if (!(method === 'setItem' && ['tagda.readyScrambles', 'tdt-opened'].includes(args[0])))
             window.qaWrites.push([method, this.name || String(args[0]).split(':')[0]]);
           return original.apply(this, args);
         };

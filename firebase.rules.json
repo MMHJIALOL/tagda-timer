@@ -1279,7 +1279,7 @@
           ".validate": "newData.hasChildren(['label', 'action', 'target'])",
           "label":   { ".validate": "newData.isString() && newData.val().length > 0 && newData.val().length <= 30" },
           "action":  { ".validate": "newData.isString() && newData.val().matches(/^(link|panel)$/)" },
-          "target":  { ".validate": "newData.isString() && newData.val().length <= 300 && ((newData.parent().child('action').val() === 'link' && newData.val().matches(/^https:[/][/][^ ]+$/)) || (newData.parent().child('action').val() === 'panel' && newData.val().matches(/^(camera|sotd|race|stats|appearance|settings|spotify|gear|about)$/)))" },
+          "target":  { ".validate": "newData.isString() && newData.val().length <= 300 && ((newData.parent().child('action').val() === 'link' && newData.val().matches(/^https:[/][/][^ ]+$/)) || (newData.parent().child('action').val() === 'panel' && newData.val().matches(/^(camera|sotd|race|stats|appearance|settings|spotify|gear|about|wrapped)$/)))" },
           "$other":  { ".validate": false }
         },
         "style":     { ".validate": "newData.isString() && newData.val().matches(/^(popup|card|pill)$/)" },

@@ -40,6 +40,7 @@ const STYLE = { popup: 'Popup', card: 'Card', pill: 'Pill' };
 const PANEL = {
   camera: 'Webcam replay', sotd: 'Scramble of the Day', race: 'Race', stats: 'Statistics', appearance: 'Appearance',
   settings: 'Settings', spotify: 'Spotify', gear: 'Gear', about: 'About',
+  wrapped: 'Tagda Wrapped',
 };
 
 /** datetime-local's value for ms, in this phone's own time zone; '' for none. */

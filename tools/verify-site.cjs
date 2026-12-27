@@ -31,7 +31,7 @@ const runs=s=>section==='all'||section===s;
  // must never register racers, send chat, or post results to the hosted project.
  await context.route(/https:\/\/.*(?:firebase|googleapis|gstatic|tagdatimer\.me)/,r=>r.abort());
  await context.addInitScript(()=>{
-   localStorage.setItem('tdt-ann',JSON.stringify({'random-1v1':{v:2,answer:'dismissed',shows:3},'webcam-replay':{v:1,answer:'dismissed',shows:3},feedback:{v:1,answer:'dismissed',shows:1}}));
+   localStorage.setItem('tdt-ann',JSON.stringify({'wrapped-2026':{v:1,answer:'dismissed',shows:3},'random-1v1':{v:2,answer:'dismissed',shows:3},'webcam-replay':{v:1,answer:'dismissed',shows:3},feedback:{v:1,answer:'dismissed',shows:1}}));
  });
  const page=await context.newPage(),errors=[],navigationCancellations=[];
  let reloadInProgress=false,cancelledWorker=null;

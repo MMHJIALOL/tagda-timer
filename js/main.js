@@ -48,6 +48,7 @@ import { toast, confirmToast } from './toast.js';
 // dependencies of its own to drag in with it.
 import { dayIdFromServerMs, sotdDoneOn, clearSotdDone } from './dayid.js';
 import { openPalette, closePalette, paletteOpen } from './palette.js';
+import { wrappedFeatured } from './wrapped-week.js';
 import { startAnnouncements, announcementModal, announcementShowing, markOpened, reconsider, placeChanged, tabChanged } from './announcer.js';
 import { isPhone } from './phone.js';
 import { getConfig, loadConfig, readOnlyText } from './config.js';
@@ -167,6 +168,7 @@ app.openWrapped = async (button) => {
     return;
   }
   wrappedPending = true;
+  markOpened('wrapped');
   let cancelled = false;
   const cancelPending = () => {
     cancelled = true;
@@ -2073,16 +2075,21 @@ const ANN_OPEN = {
   spotify: () => openPanel('Spotify', 'buildSpotify', undefined, app),
   gear: () => openPanel('Your cubes', 'buildGear', { wide: true }, app),
   about: () => openPanel('About', 'buildAbout', undefined, app),
+  wrapped: () => {
+    const btn = $('#btn-wrapped-top');
+    app.openWrapped(btn?.getClientRects().length ? btn : undefined);
+  },
 };
 /** Each one's button, for a card to point at. */
 const ANN_BUTTON = {
   camera: cameraButton, sotd: () => $('#btn-daily'), race: () => $('#btn-race'), stats: () => $('#btn-stats'),
   appearance: () => $('#btn-theme'), settings: () => $('#btn-settings'), spotify: () => $('#btn-spotify'),
   gear: () => $('#btn-gear'), about: () => $('#btn-about'),
+  wrapped: () => $('#btn-wrapped-top'),
 };
 /** On a phone (phoneshell.js), the dock tab a top-bar button lives under, for a card to point at.
     The camera and the Daily chip stay in the bar, but only the Timer tab shows the bar. */
-const ANN_PHONE_TAB = { race: 'train', camera: 'timer', sotd: 'timer' };
+const ANN_PHONE_TAB = { race: 'train', camera: 'timer', sotd: 'timer', wrapped: 'timer' };
 /** Whether a button can be seen, not just laid out: another phone tab's screen covers the top bar. */
 function onScreen(btn) {
   const r = btn.getBoundingClientRect();
@@ -2119,7 +2126,11 @@ function wireAnnouncements() {
       const alt = (ANN_PHONE_TAB[id] && $(`.ph-tab[data-tab="${ANN_PHONE_TAB[id]}"]`)) || $('#btn-menu');
       return alt && alt.getBoundingClientRect().width ? alt : null;
     },
-    available: (id) => id !== 'camera' || (replaySupported() && !replayOff()),
+    available: (id) => {
+      // Nothing to recap without a solve, and no popup once its week in the bar is over.
+      if (id === 'wrapped') return solves > 0 && wrappedFeatured();
+      return id !== 'camera' || (replaySupported() && !replayOff());
+    },
     signedIn: () => signedIn(),
     webcamOn: () => !!app.settings.webcamReplay,
     solves: () => solves,
@@ -6972,8 +6983,8 @@ function wireChrome() {
   $('#btn-about').addEventListener('click', () => openPanel('About', 'buildAbout', undefined, app));
   const wrappedBtn = $('#btn-wrapped-top');
   wrappedBtn?.addEventListener('click', e => app.openWrapped(e.currentTarget));
-  // The 2026 recap leaves the bar after January. Stats, More and the palette keep it.
-  if (Date.now() >= Date.UTC(2027, 1, 1)) wrappedBtn?.remove();
+  // A week in the bar, then Settings and the palette keep it.
+  if (!wrappedFeatured()) wrappedBtn?.remove();
   // Fetch the recap while the pointer is on its way, so it opens with the music.
   for (const type of ['pointerenter', 'focus']) wrappedBtn?.addEventListener(type, () => {
     if (!timerIdle()) return;

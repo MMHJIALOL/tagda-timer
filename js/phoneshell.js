@@ -22,6 +22,7 @@ import { t, lang } from './i18n.js';
 
 import { $, $$, el, fmt, fmtResult } from './util.js';
 import { isPhone, onPhoneChange } from './phone.js';
+import { wrappedFeatured } from './wrapped-week.js';
 import { newsUnread } from './news.js';
 import { openSheet, sheetRows, closeAllSheets } from './sheet.js';
 import { EVENTS, EVENT_ORDER, eventOf, modeOf, modesForEvent } from './events.js';
@@ -833,7 +834,7 @@ function buildMore() {
     el('span', { class: 'ph-row-t', 'data-wrapped-label': true, text: t('Tagda Wrapped') }),
     el('span', { class: 'ph-row-s', text: t('Your 2026 in cubing') })),
   el('span', { class: 'sheet-row-chev', html: I.chevR, 'aria-hidden': 'true' }));
-  s.append(screenHead(t('More')), el('div', { class: 'ph-group' }, wrapped), ui.syncCard, ui.moreGroups);
+  s.append(screenHead(t('More')), ...(wrappedFeatured() ? [el('div', { class: 'ph-group' }, wrapped)] : []), ui.syncCard, ui.moreGroups);
   // The account box in the (hidden) top bar is sync-ui.js's, and it is
   // redrawn on every sign-in, sign-out and rename; the card follows it.
   const acct = $('#btn-account');
