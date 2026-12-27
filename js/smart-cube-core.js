@@ -11,13 +11,14 @@ export const MAX_BYTES = 1800000;
 // Allow three seconds for recovered history, including notification jitter.
 // Keep the turn stream canonical while allowing a bounded recovery window.
 export const SNAPSHOT_WAIT_MS = 3000;
-export function ganCubeInfo(hardware = {}, deviceName = '', gyroObserved = false) {
+export function smartCubeInfo(hardware = {}, deviceName = '', gyroObserved = false) {
   const hardwareName = hardware?.hardwareName || '';
   const name = /^GANicE2(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN i carry E'
     : /^GANi30Mc(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN356 i3'
     : /^GANic4(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN i Carry 4'
     : /^GANi4(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN i4'
     : /^GAN12i(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN 12 ui'
+    : /^WCU_MY3/i.test(hardwareName || deviceName) ? 'MoYu WeiLong AI'
     : hardwareName || deviceName || 'GAN';
   return { name, hardwareName, firmware: hardware?.softwareVersion || null,
     // Gen4's library model list omits the i4, which still sends valid GYRO data.

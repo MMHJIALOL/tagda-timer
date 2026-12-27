@@ -18,7 +18,7 @@
    index.html on every deploy so users get it on their next visit instead.
    =========================================================== */
 
-const CACHE = 'tagda-v19'; // Ship Wrapped and refresh the timer boot graph.
+const CACHE = 'tagda-v21'; // Ship Wrapped and refresh the timer boot graph.
 
 /* ponytail: time-based pickup of JS-only deploys; a build-step version file
    would make it instant if 3 days ever feels too slow. */
@@ -33,15 +33,17 @@ const PRECACHE = ['/', '/index.html',
   '/css/smart-cube.css?v=193', '/js/smart-cube.js', '/js/smart-cube-core.js', '/js/smart-cube-preview.js', '/js/smart-cube-scramble.js',
   '/js/smart-cube-analysis.js', '/js/smart-cube-algorithms.js', '/js/smart-cube-gyro.js', '/js/cube3.js',
   '/js/sync-auth.js', '/js/sync.js', '/js/sync-queue.js', '/js/inspection-setting.js',
-  '/js/algs.js', '/js/algsets.js', '/vendor/gan/gan-3.0.2.js'];
+  '/js/stats-share-client.js', '/js/stats-share-ui.js',
+  '/js/algs.js', '/js/algsets.js', '/vendor/gan/gan-3.0.2.js',
+  '/vendor/moyu/moyu.js'];
 
 // Warm the recap only after this release's normal on-load cache report is
 // processed. It stays out of install, HTML preload and the timer boot graph.
 // These exact URLs cover the deferred modules and guest auth's local imports.
-const WRAPPED_MIN_VERSION = 203;
+const WRAPPED_MIN_VERSION = 212;
 const WRAPPED_MODULES = [
   '/js/wrapped.js', '/js/wrapped-ui.js', '/js/wrapped-metrics.js', '/js/wrapped-share.js',
-  '/js/wrapped-worker.js',
+  '/js/wrapped-worker.js', '/js/wrapped-cube.js', '/js/wrapped-music.js', '/assets/logo-512.png',
   '/js/sync-auth.js', '/js/raceapp.js', '/js/dayid.js',
 ];
 
@@ -62,6 +64,7 @@ function isImmutable(url) {
  */
 function isCacheable(url, request) {
   if (request.method !== 'GET') return false;
+  if (url.pathname === '/api/v1/stats' || url.pathname.startsWith('/api/v1/stats/')) return false;
   if (isImmutable(url)) return true;
   if (url.origin !== self.location.origin) return false;
   return !url.pathname.startsWith('/__/auth/') && !url.pathname.startsWith('/replay/')

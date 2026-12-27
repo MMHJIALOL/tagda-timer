@@ -8,7 +8,7 @@ import { fromFacelets, facelets, SOLVED as CUBE_SOLVED, applyAlg, expandFaceTurn
 import { faceletsFor, rotateFacelets } from './cubenet.js';
 import { cubeTimestampLinearFit } from '../vendor/gan/gan-3.0.2.js';
 import { readFile } from 'node:fs/promises';
-import { SNAPSHOT_WAIT_MS, ganCubeInfo } from './smart-cube-core.js';
+import { SNAPSHOT_WAIT_MS, smartCubeInfo } from './smart-cube-core.js';
 
 const inverse = alg => alg.trim().split(/\s+/).reverse().map(m=>m.endsWith('2')?m:m.endsWith("'")?m[0]:m+"'").join(' ');
 const makeCapture = (alg = 'R U F', options = {}) => {
@@ -151,17 +151,17 @@ test('recorded GAN hardware traces preserve recovered i4 turns and flag the i ca
 });
 
 test('hardware names identify tested models without inventing gyro support', () => {
-  assert.equal(ganCubeInfo({hardwareName:'GANi30Mc',softwareVersion:'7.76',gyroSupported:true}).name, 'GAN356 i3');
-  assert.deepEqual(ganCubeInfo({hardwareName:'GANicE2',softwareVersion:'2.9',gyroSupported:false}),
+  assert.equal(smartCubeInfo({hardwareName:'GANi30Mc',softwareVersion:'7.76',gyroSupported:true}).name, 'GAN356 i3');
+  assert.deepEqual(smartCubeInfo({hardwareName:'GANicE2',softwareVersion:'2.9',gyroSupported:false}),
     {name:'GAN i carry E',hardwareName:'GANicE2',firmware:'2.9',gyroSupported:false});
-  assert.equal(ganCubeInfo({},'GANi3x3s').name, 'GANi3x3s');
-  assert.equal(ganCubeInfo({},'Unknown GAN').gyroSupported, null);
+  assert.equal(smartCubeInfo({},'GANi3x3s').name, 'GANi3x3s');
+  assert.equal(smartCubeInfo({},'Unknown GAN').gyroSupported, null);
   const hardware={hardwareName:'GANi4',softwareVersion:'1.12',gyroSupported:false};
-  assert.deepEqual(ganCubeInfo(hardware,'GANi4_TEST'),
+  assert.deepEqual(smartCubeInfo(hardware,'GANi4_TEST'),
     {name:'GAN i4',hardwareName:'GANi4',firmware:'1.12',gyroSupported:false});
-  assert.equal(ganCubeInfo({},'GANi4_TEST').name, 'GAN i4');
-  assert.equal(ganCubeInfo({},'GANi40_TEST').name, 'GANi40_TEST');
-  assert.equal(ganCubeInfo(hardware,'GANi4_TEST',true).gyroSupported, true);
+  assert.equal(smartCubeInfo({},'GANi4_TEST').name, 'GAN i4');
+  assert.equal(smartCubeInfo({},'GANi40_TEST').name, 'GANi40_TEST');
+  assert.equal(smartCubeInfo(hardware,'GANi4_TEST',true).gyroSupported, true);
   assert.equal(hardware.gyroSupported, false, 'retain the original library capability flag');
 });
 
@@ -175,7 +175,7 @@ test('recorded i4 orientation is valid despite the library capability flag', asy
     assert.ok(quaternions.every(Boolean));
     const reference=quaternions[0];
     for (const axis of ['x','y','z']) assert.ok(quaternions.some(q=>Math.abs(relativeQuaternion(reference,q)[axis])>Math.sin(10*Math.PI/180)),`${name}: rotation on ${axis}`);
-    assert.equal(ganCubeInfo(fixture.hardware,'',true).gyroSupported,true);
+    assert.equal(smartCubeInfo(fixture.hardware,'',true).gyroSupported,true);
   }
 });
 test('200 complete captures validate and deterministic bounded seeks match the original engine', () => {

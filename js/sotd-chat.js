@@ -5,9 +5,8 @@ import { t } from './i18n.js';
    A room per event per day, down the right of the window, opposite the
    board. It opens at the same moment the board does — once your own time
    is in — because it is behind the same database rule: a room you could
-   read before your attempt would be a way round the board's gate. Today's
-   room only; at 00:00 IST the window moves to the new day's path, which is
-   empty, and the old one is cleaned up later (daily-net.js, sweepOldChats).
+   read before your attempt would be a way round the board's gate. The log
+   shows today's room and seven days of retained history for that event.
 
    Built once per window and never rebuilt, for the reason race.js gives for
    its own chat: the board beside it is redrawn whenever anybody's progress
@@ -39,7 +38,8 @@ function hueOf(str) {
   return h % 360;
 }
 
-const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '');
+const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kolkata' }) : '');
+const dateLabel = (dayKey) => new Date(Number(dayKey)).toLocaleDateString([], { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Kolkata' });
 
 /**
  * @param ctl     daily.js's controller
@@ -49,10 +49,10 @@ const clock = (ms) => (ms ? new Date(ms).toLocaleTimeString([], { hour: '2-digit
  *                the board's place there, see dailyui.js).
  */
 export function mountChat(ctl, { avatar, onBack } = {}) {
-  const log = el('div', { class: 'race-chat-log sc-log', role: 'log', 'aria-live': 'polite', 'aria-label': t('Today’s chat') });
+  const log = el('div', { class: 'race-chat-log sc-log', role: 'log', 'aria-live': 'polite', 'aria-label': t('SOTD chat') });
   const input = el('input', {
     class: 'race-chat-input', type: 'text', autocomplete: 'off', maxlength: String(CHAT_MAX_LEN),
-    placeholder: t('Say something…'), 'aria-label': t('Message today’s chat'),
+    placeholder: t('Say something…'), 'aria-label': t('Message SOTD chat'),
   });
   const emojiBtn = el('button', {
     class: 'race-chat-emoji', type: 'button', title: t('Emoji'), 'aria-label': t('Emoji'),
@@ -189,7 +189,7 @@ export function mountChat(ctl, { avatar, onBack } = {}) {
     const { state, messages } = ctl.chat;
     const me = ctl.snap?.uid;
     const admin = ctl.admin;
-    const next = `${state}|${me}|${admin}|${messages.map(m => `${m.id}:${m.at}`).join(',')}`;
+    const next = `${ctl.chat.key}|${state}|${me}|${admin}|${messages.map(m => `${m.dayKey}:${m.id}:${m.at}`).join(',')}`;
     if (next === sig) return;
     sig = next;
     // Pinned to the newest message unless the reader has scrolled up.
@@ -201,7 +201,13 @@ export function mountChat(ctl, { avatar, onBack } = {}) {
       log.append(el('div', { class: 'race-chat-empty', text: t('Nothing said yet. Everyone here has done today’s scramble too.') }));
     } else {
       let lastUid = null;
+      let lastDay = null;
       for (const m of messages) {
+        if (m.dayKey !== lastDay) {
+          log.append(el('div', { class: 'race-chat-empty', text: dateLabel(m.dayKey) }));
+          lastDay = m.dayKey;
+          lastUid = null;
+        }
         const runOn = m.uid === lastUid;
         lastUid = m.uid;
         /* By uid, not by name as the board does (ownercard.js): the rules
@@ -256,7 +262,7 @@ export function mountChat(ctl, { avatar, onBack } = {}) {
 
   /** Which event's room this is, kept current as the picker moves. */
   const head = () => {
-    sub.textContent = t('{event} · today · clears at the reset', { event: eventOf(ctl.eventId).short });
+    sub.textContent = t('{event} · kept for 7 days', { event: eventOf(ctl.eventId).short });
   };
 
   const onChat = () => { head(); draw(); posting(); };

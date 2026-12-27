@@ -15,6 +15,7 @@ import { fileURLToPath } from 'node:url';
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
 const DB = (process.env.RTDB || 'http://127.0.0.1:9000').replace(/\/+$/, '');
 const NS = 'sotd-chat-rules';
+const RULES_FILE = process.env.RULES_FILE || 'firebase.rules.json';
 const ADMIN = '8lSr96LEO1cdHDVlMDv8tCCFQag1';
 const IST = 19800000, DAY = 86400000;
 const TS = { '.sv': 'timestamp' };
@@ -52,7 +53,7 @@ const sleep = (ms) => new Promise(r => setTimeout(r, ms));
 
 const rules = await fetch(`${DB}/.settings/rules.json?ns=${NS}`, {
   method: 'PUT', headers: { Authorization: 'Bearer owner' },
-  body: readFileSync(join(ROOT, 'firebase.rules.json'), 'utf8'),
+  body: readFileSync(join(ROOT, RULES_FILE), 'utf8'),
 });
 if (!rules.ok) { console.error('could not load the rules:', rules.status, await rules.text()); process.exit(1); }
 await call('DELETE', '', undefined, 'owner');
@@ -75,7 +76,7 @@ const send = (who, uid = who, fields = {}, { last = true, day = today, event = '
   return call('PATCH', `daily/${day}/${event}/chat`, body, who).then(r => Object.assign(r, { id }));
 };
 
-console.log(`rules from firebase.rules.json, namespace ${NS}, today ${today}\n`);
+console.log(`rules from ${RULES_FILE}, namespace ${NS}, today ${today}\n`);
 
 // ---- before your attempt
 expect('reading the chat before submitting is refused', await call('GET', `${base}/chat/m`, undefined, 'alice'), false);
@@ -126,21 +127,47 @@ expect('nobody can delete today\'s whole chat', await call('DELETE', `${base}/ch
 
 // ---- other days
 await call('PUT', `daily/${yday}/333/results/alice`, { timeMs: 9000, name: 'alice' }, 'owner');
+await call('PUT', `daily/${yday}/333/results/carol`, { timeMs: 9000, name: 'carol' }, 'owner');
 await call('PUT', `daily/${yday}/333/chat`, { m: { old: { uid: 'alice', name: 'alice', text: 'yesterday', at: 1 } }, last: { alice: 1 } }, 'owner');
 await call('PUT', `daily/${yday}/444/chat`, { m: { old: { uid: 'bob', name: 'bob', text: 'yesterday', at: 1 } } }, 'owner');
+expect('today’s result unlocks yesterday’s chat even if the viewer skipped yesterday',
+  await call('GET', `daily/${yday}/333/chat/m`, undefined, 'bob'), true);
+expect('yesterday’s result alone does not unlock chat today',
+  await call('GET', `daily/${yday}/333/chat/m`, undefined, 'carol'), false);
+expect('today’s result does not unlock a different event’s history',
+  await call('GET', `daily/${yday}/444/chat/m`, undefined, 'bob'), false);
+expect('admin can read historical rooms without a result',
+  await call('GET', `daily/${yday}/444/chat/m`, undefined, 'admin'), true);
+expect('alice cannot delete a retained message by bob',
+  await call('DELETE', `daily/${yday}/444/chat/m/old`, undefined, 'alice'), false);
+expect('admin can delete a retained message',
+  await call('DELETE', `daily/${yday}/444/chat/m/old`, undefined, 'admin'), true);
 await sleep(1600);
 expect('posting into yesterday\'s chat is refused', await send('alice', 'alice', {}, { day: yday }), false);
 const tomorrow = String(Number(today) + DAY);
 await call('PUT', `daily/${tomorrow}/333/results/alice`, { timeMs: 9000, name: 'alice' }, 'owner');
 expect('posting into tomorrow\'s chat is refused', await send('alice', 'alice', {}, { day: tomorrow }), false);
 
-// ---- the sweep: one blind write per past day, every event at once
+// ---- seven days after the SOTD day ends, then the sweep may delete the room
+const oldestKept = String(Number(today) - 7 * DAY);
+const expired = String(Number(today) - 8 * DAY);
+for (const day of [oldestKept, expired]) {
+  await call('PUT', `daily/${day}/333/results/alice`, { timeMs: 9000, name: 'alice' }, 'owner');
+  for (const event of ['333', '444']) {
+    await call('PUT', `daily/${day}/${event}/chat`, { m: { old: { uid: 'alice', name: 'alice', text: 'history', at: Number(day) } }, last: { alice: Number(day) } }, 'owner');
+  }
+}
 const events = ['333', '222', '444', '555', 'sq1'];
 const sweep = Object.fromEntries(events.map(e => [`${e}/chat`, null]));
-expect('signed out, the sweep is refused', await call('PATCH', `daily/${yday}`, sweep, null), false);
-expect('a signed-in user sweeps yesterday (missing chats included)', await call('PATCH', `daily/${yday}`, sweep, 'carol'), true);
-const left = await call('GET', `daily/${yday}`, undefined, 'owner');
-expect('yesterday\'s chats are gone, its results are not',
+expect('seven-day-old chat remains readable', await call('GET', `daily/${oldestKept}/333/chat`, undefined, 'bob'), true);
+expect('expired chat cannot be read even by its author', await call('GET', `daily/${expired}/333/chat`, undefined, 'alice'), false);
+expect('expired chat cannot be read by an admin', await call('GET', `daily/${expired}/333/chat`, undefined, 'admin'), false);
+expect('old clients cannot sweep yesterday', await call('PATCH', `daily/${yday}`, sweep, 'carol'), false);
+expect('sweeping the oldest retained day is refused', await call('PATCH', `daily/${oldestKept}`, sweep, 'carol'), false);
+expect('signed out, the sweep is refused', await call('PATCH', `daily/${expired}`, sweep, null), false);
+expect('a signed-in user sweeps the expired day (missing chats included)', await call('PATCH', `daily/${expired}`, sweep, 'carol'), true);
+const left = await call('GET', `daily/${expired}`, undefined, 'owner');
+expect('expired chats are gone, their results are not',
   { ok: !left.body?.['333']?.chat && !left.body?.['444']?.chat && !!left.body?.['333']?.results?.alice, status: 0, body: left.body }, true);
 expect('sweeping today is refused', await call('PATCH', `daily/${today}`, sweep, 'carol'), false);
 expect('a pre-planted chat in tomorrow\'s key can be swept',

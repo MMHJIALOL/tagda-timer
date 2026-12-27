@@ -797,7 +797,7 @@ export function openSotd(app, ctl, { onExit, onRetry, solving = () => false } = 
       el('span', { text: t('★ Today’s featured event is {event}', { event: name }) }),
       el('button', {
         class: 'ghost-btn sm', type: 'button', text: t('Go to it'),
-        onclick: () => { if (!solving()) app.setEvent(f); },
+        onclick: () => { if (!solving()) app.requestEvent(f); },
         onkeydown: (e) => e.stopPropagation(),
       }));
   };

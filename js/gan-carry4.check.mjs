@@ -7,7 +7,7 @@ import { JSDOM } from 'jsdom';
 import { GyroDiagnostics, GYRO_TEST_MS, GYRO_HOLD_START_MS, relativeQuaternion, orientationMatrix } from '../tools/smart-cube-worker/gyro-test.mjs';
 import { applyTurn, validFacelets } from './gan-facelets.js';
 import { Carry4State, patchGanCarry4Connection, CARRY4_WAIT_MS } from './gan-carry4.js';
-import { SOLVED, SmartStream, turnState, ganCubeInfo } from './smart-cube-core.js';
+import { SOLVED, SmartStream, turnState, smartCubeInfo } from './smart-cube-core.js';
 import { fromFacelets } from './cube3.js';
 
 const { outputFiles } = await build({ entryPoints:['node_modules/gan-web-bluetooth/src/gan-cube-protocol.ts'], bundle:true, write:false, format:'esm', platform:'node' });
@@ -60,8 +60,8 @@ test('only actual GANic4 advertisements receive this adapter and model label',()
   for(const name of ['GANi4_TEST','GANicE2_TEST','GAN12uiM']){
     const value={deviceName:name};assert.equal(patchGanCarry4Connection(value),value);
   }
-  assert.equal(ganCubeInfo({},'GANic4_D48A').name,'GAN i Carry 4');
-  assert.equal(ganCubeInfo({},'GANi4_D48A').name,'GAN i4');
+  assert.equal(smartCubeInfo({},'GANic4_D48A').name,'GAN i Carry 4');
+  assert.equal(smartCubeInfo({},'GANi4_D48A').name,'GAN i4');
 });
 
 test('diagnostics exclude address and unrecognized packet types',async()=>{

@@ -9,6 +9,7 @@ import { t } from './i18n.js';
    =========================================================== */
 
 import { KV, Assets } from './db.js';
+import { backgroundEdits, commitBackgroundEdits, protectBackgroundEdits } from './appearance-sync.js';
 import { DEFAULT_BLD } from './bldtrace.js';
 import { applyContrast, hexLuma } from './contrast.js';
 import { afterLayout } from './util.js';
@@ -355,7 +356,8 @@ export function saveSettings(s, { immediate = false, replace = false, throwOnErr
   clearTimeout(saveTimer);
   const save = async () => {
     try {
-      const snapshot = structuredClone(s);
+      const pendingBackground = backgroundEdits(s);
+      const snapshot = structuredClone(protectBackgroundEdits(s, s));
       const saved = await KV.update('settings', current => {
         const merged = mergeInspection(mergeInspection(current, pendingInspection() || {}), snapshot);
         const value = replace ? { ...snapshot, inspection: merged.inspection,
@@ -364,6 +366,7 @@ export function saveSettings(s, { immediate = false, replace = false, throwOnErr
         return value;
       });
       inspectionCommitted(saved);
+      commitBackgroundEdits(s, pendingBackground);
     } catch (error) {
       console.warn('[db] settings save failed', error);
       if (throwOnError) throw error;

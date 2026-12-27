@@ -108,7 +108,7 @@ const ATTEMPTS_KEY = 'tdt.sotd.attempts';
 const ATTEMPTS_KEPT = 30;
 
 /** The day key this browser last swept old chat rooms on: once a day is plenty. */
-const SWEPT_KEY = 'tdt.sotd.chatSwept';
+const SWEPT_KEY = 'tdt.sotd.chatSwept7Days';
 
 /** How long after the window connects the sweep waits: it is housekeeping, and today's scramble comes first. */
 const SWEEP_DELAY_MS = 5000;
@@ -1307,12 +1307,10 @@ export class Daily extends EventTarget {
   }
 
   /**
-   * Clear the stored rooms of the last few days, once a day per browser.
+   * Clear expired chat rooms, once a day per browser.
    *
-   * Anybody signed in may (the rules allow it for every day but today), so
-   * it is whoever opens the window first after a reset. Nothing on screen
-   * depends on it: yesterday's room vanished from every screen at 00:00 IST
-   * because the window reads today's path, not because this ran.
+   * Anybody signed in may clear rooms outside the retention window. The
+   * display already drops them when the day turns over at 00:00 IST.
    */
   _maybeSweepChats() {
     const key = this.net?.target?.().dayKey;

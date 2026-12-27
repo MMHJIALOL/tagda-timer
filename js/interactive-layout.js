@@ -444,7 +444,10 @@ export function initInteractiveLayout(app, { busy, ready = () => true, beforeEdi
   function update() {
     scheduled = false;
     if (!app.settings || !ready() || busy()) return;
-    const want = supported() && (!!app.settings.interactiveResizing || !!app.settings.widgetLayouts?.desktop || !!app.settings.widgetLayouts?.tablet);
+    // Opening another device must not snapshot its temporary geometry into
+    // shared settings. Use the live layout until that profile is edited.
+    const nextProfile = innerWidth <= 1100 ? 'tablet' : 'desktop';
+    const want = supported() && (app.settings.interactiveResizing || app.settings.widgetLayouts?.[nextProfile]);
     if (!want) {
       const wasActive = active;
       const wasEditing = editing;
@@ -455,7 +458,6 @@ export function initInteractiveLayout(app, { busy, ready = () => true, beforeEdi
       if (wasActive) onLayout();
       return;
     }
-    const nextProfile = innerWidth <= 1100 ? 'tablet' : 'desktop';
     const wasActive = active, wasEditing = editing;
     // Measure before the canvas CSS and reparenting change the live page.
     const capture = !wasActive || profile !== nextProfile;

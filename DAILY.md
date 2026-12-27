@@ -659,13 +659,14 @@ and `counts` prints the R2 operations so far.
 ## 9. The day's chat
 
 Once your time is in, a chat opens down the right of the window, opposite the board: one room
-per event per day, for everybody who has done that scramble. Below the timer's breakpoint
+per event, with today's messages and the preceding seven days of history, for everybody who has
+done today's scramble. Below the timer's breakpoint
 there is no right-hand column, so it is a **Chat** tab on the board's sheet instead, with a
 **‹ Board** to go back. It looks like Race mode's chat (it reuses its classes), with a face
 beside each name, because these are the same Google accounts every day.
 
-**Behind the board's gate, word for word.** `chat` is readable only by an account with a row
-in that day's `results`: the same rule as the times. The one exception, for both, is an admin
+**Behind the board's gate.** Retained `chat` rooms are readable only by an account with a row
+in today's `results` for that event. The one exception, for both, is an admin
 ([ADMIN.md](ADMIN.md) §6), who reads every room and board of the day to moderate them. A room you could read before your attempt
 would be a way round that gate. "Free x-cross on white" is help on somebody's one attempt.
 
@@ -706,22 +707,21 @@ the owner's uid (`OWNER_UID` in `js/ownercard.js`), not by name as on the board:
 is pinned by the rules, and a name is free text anyone can type. The badge is cosmetic; being an
 admin is the database's say.
 
-**At the reset.** Nothing has to happen at 00:00 IST for the room to vanish: the window reads
-the new day's path, which is empty, and every screen moves to it. The stored copy goes later.
-The first signed-in visitor of a day sends one update per day for the 7 days before it,
-setting every event's `chat` to null (`sweepOldChats`, five seconds after the window
-connects, once per browser per day). The rules let anybody signed in delete a whole room on
-any day but today, so the sweep needs no read, no server and no cron. A clock that is slightly
-off can only fail to clean; it can never clean today.
+**At the reset.** Posting moves to today's room at 00:00 IST. The log includes seven days of
+previous rooms, matching shared replay retention. Once a room's day ended seven days ago,
+it drops out of the log and the database rules refuse reads of it. The first signed-in visitor
+sweeps up to seven expired days, setting every event's `chat` to null (`sweepOldChats`, five
+seconds after the window connects, once per browser per day). The rules refuse whole-room
+deletion throughout the retention window, including requests from older app versions.
 
-**What it costs.** A message is about 150–350 bytes. Storage holds at most a day of chat (plus
+**What it costs.** A message is about 150–350 bytes. Storage holds today's chat and seven past days (plus
 any days nobody visited), so it stays in kilobytes. Download is the meter that grows: every
-message goes to everyone with the room open, and opening it loads the newest 60. The chat uses
+message goes to everyone with the room open, and opening it loads the newest 60 per retained day. The chat uses
 the connection the window already has, so it adds no connections.
 
-**Until firebase.rules.json is republished** the read is refused and the window has no chat
-column at all. Nothing is shown or toasted about it; the sweep is refused once a day per
-browser, with a console warning. Nothing else changes.
+**Publish the updated Firebase rules before deploying the app.** Older rules allow previous
+rooms to be deleted immediately after midnight. The new rules protect those rooms while
+they are retained and allow today's participants to read the history.
 
 **Testing it.** `node tools/verify-sotd-chat-rules.mjs` checks the rules against the database
 emulator (in a namespace of its own, so a running `sotd-replay-dev.mjs` is untouched).

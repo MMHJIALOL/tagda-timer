@@ -119,6 +119,13 @@ const base = process.argv[2] || 'http://127.0.0.1:5186';
     assert.equal(averagesFit, true, 'longer average values expand automatic widgets instead of being clipped');
     console.log('PASS: average widgets adapt to longer results without clipping their values');
 
+    // reload() refreshes statistics but leaves the clock on the previous
+    // result. Compare the same time before and after resizing and reloading.
+    await page.reload(); await ready();
+    await page.waitForFunction(() => tagdatimer.layoutEditor.active && document.querySelector('#time-main').textContent.includes(':'));
+    const longTime = await snapshot();
+    assert.ok(longTime['#time-main'].w <= longTime['#timer-core'].w + 1, 'the longer time fits the saved timer');
+
     // Grab ordinary border points, including places far from the visible midpoint grip.
     await edit();
     const timer = page.locator('[data-widget="timer"]');

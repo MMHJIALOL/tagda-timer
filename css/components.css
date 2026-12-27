@@ -446,6 +446,8 @@
 /* ---------------- times list (left column) ---------------- */
 #panel-times {
   gap: 8px;
+  /* Keep a full solve and one average readable in a 200px tablet rail. */
+  padding-inline: min(var(--pad), max(8px, 50% - 92px));
   /* One width for every average column, shared by the heading and every row, so
      each label sits over its numbers rather than near them. Content-sized
      `auto` could not do that: the heading's letters and a row's "13.66" are
@@ -924,6 +926,53 @@ input[type="range"]::-moz-range-thumb {
 .color-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
 .color-item { display: flex; align-items: center; gap: 7px; font-size: .74rem; color: var(--text-dim); }
 .color-item input { flex: none; }
+
+/* animated background: the row's button, and the picker it opens (bg-picker.js) */
+.bg-thumb {
+  display: block; aspect-ratio: 8 / 5; background-color: var(--surface-2);
+  background-repeat: no-repeat; background-blend-mode: color, normal;
+}
+.bg-current {
+  display: flex; align-items: center; gap: 10px; min-height: 44px; padding: 4px 12px 4px 4px;
+  border: 1px solid var(--border); border-radius: 11px; color: var(--text);
+  background: color-mix(in srgb, var(--text) 4%, transparent);
+  cursor: pointer; transition: border-color var(--dur-fast);
+}
+.bg-current:hover { border-color: var(--accent); }
+.bg-current .bg-thumb { width: 56px; flex: none; border-radius: 7px; }
+.bg-current-name { font-size: .8rem; font-weight: 600; }
+.bg-current-act { font-size: .74rem; color: var(--text-dim); }
+.bg-group { display: flex; flex-direction: column; gap: 8px; }
+.bg-group h3 { margin: 0; font-size: .8rem; font-weight: 600; color: var(--text-dim); }
+.bg-tiles { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+.bg-tile {
+  display: flex; flex-direction: column; padding: 0; overflow: hidden; text-align: left;
+  border: 1.5px solid var(--border); border-radius: 11px; color: var(--text);
+  background: color-mix(in srgb, var(--text) 5%, transparent);
+  cursor: pointer; transition: border-color var(--dur-fast);
+}
+.bg-tile:hover { border-color: color-mix(in srgb, var(--accent) 55%, var(--border)); }
+.bg-tile[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 35%, transparent); }
+.bg-tile-name { padding: 6px 9px 7px; font-size: .76rem; font-weight: 600; }
+.bg-tile[aria-pressed="true"] .bg-tile-name { color: var(--accent-text); }
+.bg-current:focus-visible, .bg-tile:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* Over the drawer, exactly its size, so the rest of the page is the preview. */
+.bg-dialog {
+  position: fixed; inset: 0 0 0 auto; margin: 0; padding: 0;
+  width: min(440px, 100vw); max-width: none; height: 100dvh; max-height: none;
+  border: 0; border-left: 1px solid var(--border);
+  background: var(--surface); color: var(--text); font-family: var(--font-ui);
+}
+.bg-dialog[open] { display: flex; flex-direction: column; }
+.bg-dialog::backdrop { background: none; }
+.bg-dialog-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between;
+  padding: 14px 20px 12px; border-bottom: 1px solid var(--border);
+}
+.bg-dialog-head h2 { margin: 0; font-size: 1.02rem; font-weight: 650; letter-spacing: -.02em; }
+.bg-dialog-body { flex: 1; min-height: 0; overflow-y: auto; padding: 18px 20px 32px; display: flex; flex-direction: column; gap: 20px; }
+/* You are looking at the background, so nothing dims or covers it. */
+body:has(.bg-dialog[open], .bg-sheet) #scrim { background: none; backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 /* chips row */
 .chips { display: flex; flex-wrap: wrap; gap: 5px; }
@@ -2346,7 +2395,9 @@ body.focus #mascot { opacity: 0; pointer-events: none; transition: opacity 220ms
 }
 
 /* ---------------- Stackmat status ---------------- */
-#stackmat-bar {
+#timer-display.gan-ready { color: var(--t-ready); }
+#timer-display.gan-hands { color: var(--t-holding); }
+#gan-bar, #stackmat-bar {
   display: inline-flex; align-items: center; gap: 9px;
   margin-top: 14px; padding: 7px 14px; border-radius: 999px;
   font-family: var(--font-ui); font-size: .74rem; color: var(--text-dim);
@@ -2354,7 +2405,7 @@ body.focus #mascot { opacity: 0; pointer-events: none; transition: opacity 220ms
   border: 1px solid var(--border);
   backdrop-filter: blur(14px); -webkit-backdrop-filter: blur(14px);
 }
-#stackmat-bar[hidden] { display: none; }
+#gan-bar[hidden], #stackmat-bar[hidden] { display: none; }
 .sm-dot {
   width: 8px; height: 8px; border-radius: 50%; flex: none;
   background: var(--text-faint);
@@ -5279,3 +5330,47 @@ body:not(.ph, .layout-custom, .zen, .sotd, .fmc, [data-input="virtual"], [data-i
   .ph-swipe, .ph-sw-dir { transition: none !important; }
 }
 [data-motion="off"] :is(.ph-swipe, .ph-sw-dir) { transition: none !important; }
+
+.sess-list .st-t { overflow-wrap: anywhere; }
+.session-actions { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 4px; align-items: center; justify-content: flex-end; }
+.session-actions .session-pin { margin-right: auto; }
+.session-toggle {
+  display: flex; align-items: center; gap: 8px; min-height: 32px;
+  width: 100%; cursor: pointer; color: var(--text-dim);
+}
+.session-toggle:is(:hover, :focus-visible) { color: var(--accent-text); }
+.session-toggle .session-total { letter-spacing: normal; font-weight: 500; color: var(--text-faint); }
+.session-chevron {
+  width: 8px; height: 8px; border: solid currentColor; border-width: 0 1.6px 1.6px 0;
+  transform: rotate(45deg); margin: 0 12px 4px auto;
+}
+.session-toggle[aria-expanded="true"] .session-chevron { transform: rotate(225deg); margin-bottom: -4px; }
+.session-option { display: flex; align-items: center; gap: 4px; }
+.session-option > :first-child { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.sheet-rows .session-option + .session-option { border-top: 1px solid var(--border); }
+.session-pin {
+  display: grid; place-items: center; flex: none; width: 32px; height: 32px;
+  border-radius: 9px; color: var(--text-faint);
+}
+.session-pin svg { width: 17px; height: 17px; stroke: currentColor; stroke-width: 1.7; fill: none; stroke-linejoin: round; }
+.session-pin[aria-pressed="true"] { color: var(--accent); }
+.session-pin[aria-pressed="true"] svg { fill: currentColor; }
+.session-pin:hover, .session-pin:focus-visible { color: var(--text); background: color-mix(in srgb, var(--text) 9%, transparent); }
+.sheet-rows .session-pin { width: 46px; height: 46px; margin-right: 4px; }
+.event-session {
+  margin: auto; padding: 22px; width: min(410px, 94vw); max-height: 85dvh;
+  border: 1px solid var(--border); border-radius: 20px; background: var(--surface-2);
+  color: var(--text); box-shadow: 0 20px 70px #0005; overflow-y: auto;
+}
+.event-session::backdrop { background: #0007; backdrop-filter: blur(4px); }
+.event-session h2 { font-size: 1.25rem; }
+.event-session p, .event-session small { color: var(--text-dim); font-size: .85rem; line-height: 1.45; }
+.event-session p { margin: 5px 0 16px; }
+.event-session h3 { margin: 20px 0 8px; font-size: .86rem; }
+.event-session button {
+  width: 100%; display: grid; gap: 4px; padding: 12px 14px; text-align: left;
+  border: 1px solid var(--border); border-radius: 12px; margin-top: 8px;
+  background: var(--surface); color: var(--text); overflow-wrap: anywhere;
+}
+.event-session button:last-child { background: transparent; border-color: transparent; text-align: center; color: var(--text-dim); }
+.event-session button:is(:hover, :focus-visible) { border-color: var(--accent); background: color-mix(in srgb, var(--accent) 9%, transparent); }

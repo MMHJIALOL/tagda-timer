@@ -59,10 +59,12 @@ async function visual(browser, [width,height], motion) {
           await new Promise(resolve => requestAnimationFrame(resolve));
           const scene = d.querySelector('[data-slide]');
           const scroll = d.querySelector('.tdw-content');
+          // Chapter buttons are scaled with the sticker until it lands; checked below.
+          const flying = d.classList.contains('tdw-flying');
           frames.push({
             dialog: bounds(d), dialogOverflow: d.scrollWidth - d.clientWidth,
             horizontalOverflow: scroll.scrollWidth - scroll.clientWidth,
-            visibleControls: Array.from(nodes).filter(visible).map(n => ({ title:n.getAttribute('aria-label'), ...bounds(n) })),
+            visibleControls: Array.from(nodes).filter(visible).filter(n => !(flying && scene.contains(n))).map(n => ({ title:n.getAttribute('aria-label'), ...bounds(n) })),
             focus: d.contains(document.activeElement),
             heading: scene.querySelector('h2')?.innerText,
             moving: d.getAnimations({subtree:true}).some(a => a.playState === 'running' && a.effect.getComputedTiming().duration > 100),
@@ -84,6 +86,10 @@ async function visual(browser, [width,height], motion) {
           assert.ok(btn.x >= -1 && btn.y >= -1 && btn.right <= width + 1 && btn.bottom <= height + 1, why + ' ' + btn.title + ' remains on-screen');
         }
       }
+      await page.waitForFunction(() => !document.querySelector('dialog.tdw-moving'));
+      const small = await active.locator('button').evaluateAll(all => all.filter(n => n.getClientRects().length)
+        .map(n => n.getBoundingClientRect()).filter(r => r.width < 43.9 || r.height < 43.9).length);
+      assert.equal(small, 0, width + 'x' + height + ': ' + scene + ' landed touch targets >=44px');
       await page.waitForTimeout(220);
       await page.screenshot({ path: path.join(output, width + 'x' + height + '-' + motion + '-' + scene + '.png') });
     }
@@ -102,7 +108,8 @@ async function visual(browser, [width,height], motion) {
   const browser = await chromium.launch({headless:true});
   try {
     const failures = [];
-    for (const size of [[320,568],[390,844],[1366,768]]) {
+    // Optional second argument runs one width, so sizes can be checked side by side.
+    for (const size of [[320,568],[390,844],[1366,768]].filter(([w]) => !process.argv[3] || w === +process.argv[3])) {
       for (const motion of ['reduce','no-preference']) {
         try { await visual(browser, size, motion); }
         catch (e) { failures.push(size.join('×') + ' ' + motion); console.error(e); }

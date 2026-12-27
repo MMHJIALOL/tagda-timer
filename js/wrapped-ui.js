@@ -1,9 +1,16 @@
 /* Tagda Wrapped. The player consumes a snapshot only: no storage, sync or timers.
    Chapters are manual so the cuber can read, switch events and inspect the
-   exact poster before choosing to export it. */
+   exact poster before choosing to export it. Each one is a face of a solved
+   cube, and moving on turns the cube to the next face (wrapped-cube.js). */
 import { el, fmtResult } from './util.js';
 import { EVENTS, MODES } from './events.js';
 import { describeWrappedCard } from './wrapped-share.js';
+import { FACES, blend, createCube, confetti } from './wrapped-cube.js';
+import { createMusic } from './wrapped-music.js';
+
+// Consecutive chapters sit on neighbouring faces, so each step is one turn. That
+// still holds when a year has no timed solves or too few to compare.
+const FACE_OF = { empty:'white', cover:'white', time:'green', rhythm:'red', records:'blue', progress:'orange', card:'yellow' };
 
 const number = n => n.toLocaleString('en-US');
 const count = (n, singular, plural = singular + 's') => number(n) + ' ' + (n === 1 ? singular : plural);
@@ -36,30 +43,8 @@ function duration(ms) {
   return number(Math.floor(minutes / 60)) + 'h ' + minutes % 60 + 'm';
 }
 
-// Art is a fixed illustrative net, never generated from a user's scramble.
 function cube() {
-  const faces = [['U',1,0], ['L',0,1], ['F',1,1], ['R',2,1], ['B',3,1], ['D',1,2]];
-  const colors = ['#faf2df','#eb8549','#243d32','#bd3e2a','#23446a','#f2c563'];
-  // Legal 3x3 example; opposite centers stay U/D, L/R and F/B.
-  const stickers = [[2,1,1,0,0,0,2,4,0], [1,2,5,2,1,5,5,3,4], [3,1,2,1,2,3,0,0,2],
-    [3,4,4,5,3,3,5,2,0], [5,2,0,4,4,5,4,5,4], [1,1,1,0,5,3,3,4,3]];
-  const net = faces.map(([face,c,r],i) => {
-    const x = 48 + c * 111, y = 45 + r * 109;
-    const cells = stickers[i].map((col,j) =>
-      '<rect x="' + (5 + j % 3 * 31) + '" y="' + (5 + Math.floor(j / 3) * 31) +
-      '" width="28" height="28" fill="' + colors[col] + '"/>').join('');
-    return '<g transform="translate(' + x + ' ' + y + ')"><rect width="100" height="100" fill="#161510"/>' +
-      cells + '<circle cx="50" cy="50" r="9" fill="#faf2df" stroke="#161510"/>' +
-      '<text x="50" y="55" fill="#161510" text-anchor="middle" font-size="13">' + face + '</text></g>';
-  }).join('');
-  const schematic = '<svg viewBox="0 0 529 395" aria-hidden="true">' +
-    '<path d="M13 378H518M13 20H518M30 20V378M502 20V378" stroke="#422519" opacity=".6" stroke-dasharray="3 5"/>' +
-    net + '<g fill="none" stroke="#24150e"><path d="M214 91h127l24 26h125"/>' +
-    '<path d="M159 305h-27l-31 30H48"/><path d="m24 31h12m-6-6v12m466 330h12m-6-6v12"/></g>' +
-    '<g fill="#24150e" font-size="14"><text x="375" y="107">U / UP</text><text x="48" y="355">D / DOWN</text></g></svg>';
-  return div('art', panelHead('Fig. 01', '3×3 cube net'),
-    el('div', { class:'tdw-net', 'aria-hidden':true, html:schematic }),
-    panelFoot('Example scramble', 'Flat projection'));
+  return div('art', el('img', { src:new URL('../assets/logo-512.png', import.meta.url).href, alt:'', width:512, height:512 }));
 }
 
 function panelHead(left, right) {
@@ -181,26 +166,60 @@ function chapters(m, scope, card) {
   ].filter(Boolean);
 }
 
+/* Tick the big figures up from zero. Each keeps its final width so nothing
+   reflows. Live regions are left alone or a screen reader would read every step. */
+function countUp(scene, done) {
+  const items = [];
+  for (const node of scene.querySelectorAll('.tdw-figure, .tdw-tally-cell strong')) {
+    if (node.closest('[aria-live]')) continue;
+    const first = node.firstChild, match = first?.nodeType === 3 && /^\d[\d,]*(\.\d+)?(?![\d:.])/.exec(first.data);
+    if (!match) continue;
+    const raw = match[0], places = (match[1] || '.').length - 1, end = Number(raw.replaceAll(',', ''));
+    const box = el('span', { class:'tdw-count' }, raw);
+    first.data = first.data.slice(raw.length);
+    node.prepend(box);
+    box.style.width = box.offsetWidth + 1 + 'px';
+    items.push(x => { box.textContent = x === 1 ? raw : (end * x).toLocaleString('en-US',
+      { minimumFractionDigits:places, maximumFractionDigits:places }); });
+  }
+  const start = performance.now() + 120;
+  let frame;
+  const step = now => {
+    const t = Math.min(1, Math.max(0, (now - start) / 1200)), x = 1 - (1 - t) ** 4;
+    items.forEach(set => set(x));
+    if (t < 1) frame = requestAnimationFrame(step);
+    else done();
+  };
+  step(performance.now());
+  return () => cancelAnimationFrame(frame);
+}
+
 export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDownload }) {
   const dialog = el('dialog', { class:'tdw-dialog', 'aria-label':'Tagda Timer Wrapped' });
   const body = div('content');
   const track = div('track');
   const position = div('position');
-  const previous = button('prev', 'Previous chapter', () => go(index - 1), icon('back'));
+  const previous = button('prev', 'Previous chapter', () => go(target - 1), icon('back'));
   const next = button('next', 'Next chapter', () => {
     if (slides.length === 1) close();
-    else go((index + 1) % slides.length);
+    else go((target + 1) % slides.length);
   });
   const exit = button('close', 'Close recap', close, icon('close'));
   const badge = div('badge');
   const brand = div('brand', el('span', { 'aria-hidden':true, html:
     '<svg width="23" height="23" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m12 2 8.7 5v10l-8.7 5-8.7-5V7zM3.3 7 12 12l8.7-5M12 12v10"/></svg>' }),
     el('span', {}, 'Tagda Timer'));
+  const music = createMusic();
+  const stage = el('canvas', { class:'tdw-stage', 'aria-hidden':true, hidden:true });
+  const party = el('canvas', { class:'tdw-party', 'aria-hidden':true });
+  const calm = matchMedia('(prefers-reduced-motion: reduce)');
+  const turner = createCube(stage);
   const status = el('span', { class:'tdw-sr', role:'status', 'aria-atomic':true });
-  dialog.append(div('head', brand, div('head-end', badge, exit)), body,
-    div('nav', div('chapter-meter', position, track), previous, next), status);
+  dialog.append(div('head', brand, div('head-end', badge, exit)), body, music.root,
+    div('nav', div('chapter-meter', position, track), previous, next), stage, party, status);
   const slidesFor = () => chapters(metrics, scope, card);
-  let slides = slidesFor(), index = -1, closed = false, releaseCard = null;
+  let slides = slidesFor(), index = -1, target = 0, flying = false, closed = false, releaseCard = null;
+  let stopCount = null, stopParty = null;
 
   function card() {
     // Render the poster once, in memory, before the user's gesture. Never
@@ -252,8 +271,72 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
       div('actions', share, save, retry), info), div('preview', poster)];
   }
 
+  // The target moves at once. Pressing again mid-turn speeds the cube up, then
+  // it goes straight on to the latest chapter asked for.
   function go(i) {
     if (closed || !slides[i]) return;
+    target = i;
+    if (flying) return;
+    if (calm.matches) paint(i);
+    else turn(i);
+  }
+
+  function turn(i, opening = false) {
+    flying = true;
+    dialog.classList.add('tdw-flying', 'tdw-moving');
+    stage.hidden = false;
+    let scene;
+    // Scale about the middle of the screen, where the centre sticker is.
+    const pin = () => {
+      scene = body.firstChild;
+      scene.style.transform = '';
+      const box = scene.getBoundingClientRect();
+      scene.style.transformOrigin = innerWidth / 2 - box.left + 'px ' + (innerHeight / 2 - box.top) + 'px';
+    };
+    pin();
+    turner.fly({
+      face:FACE_OF[slides[i].id], opening, hurry:() => target !== i,
+      scale(k) {
+        scene.style.transform = 'scale(' + k + ')';
+        scene.style.opacity = Math.min(1, Math.max(0, (k - .1) / .3));
+      },
+      onLand() {
+        if (!opening) paint(i);
+        reveal();
+        pin();
+      },
+      onEnd() {
+        settle();
+        if (target !== i) go(target);
+        else if (slides[i].id === 'card' || (slides[i].id === 'progress' && metrics.improvement?.direction === 'faster')) {
+          stopParty = confetti(party);
+        }
+      },
+    });
+  }
+
+  function settle() {
+    turner.stop();
+    flying = false;
+    stage.hidden = true;
+    dialog.classList.remove('tdw-flying');
+    if (!stopCount) dialog.classList.remove('tdw-moving');
+    const scene = body.firstChild;
+    if (scene) scene.style.transform = scene.style.transformOrigin = scene.style.opacity = '';
+  }
+
+  function reveal() {
+    body.firstChild.classList.add('tdw-live');
+    stopCount = countUp(body.firstChild, () => {
+      stopCount = null;
+      if (!flying) dialog.classList.remove('tdw-moving');
+    });
+  }
+
+  function paint(i) {
+    stopCount?.();
+    stopParty?.();
+    stopCount = stopParty = null;
     releaseCard?.();
     releaseCard = null;
     const { id, show } = slides[i];
@@ -261,13 +344,17 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
     const moved = index !== -1;
     const autoFocus = body.contains(document.activeElement) || (i === 0 && document.activeElement === previous);
     dialog.dataset.chapter = id;
+    const { page, ink, pop, glow } = FACES[FACE_OF[id]];
+    for (const [name, value] of Object.entries({ paper:page, ink, pop, glow,
+      muted:blend(ink, page, .12), line:blend(ink, page, .68) })) dialog.style.setProperty('--tdw-' + name, value);
     const scene = div('scene', ...show());
     scene.dataset.slide = id;
     scene.dataset.direction = i < index ? 'back' : 'forward';
     body.replaceChildren(scene);
     body.scrollTop = 0;
     index = i;
-    track.replaceChildren(...slides.map((_, j) => el('span', { class:j <= i ? 'tdw-filled' : '' })));
+    track.replaceChildren(...slides.map((s, j) => el('span', { class:j <= i ? 'tdw-filled' : '',
+      style:{ background:j <= i ? FACES[FACE_OF[s.id]].page : '' } })));
     badge.textContent = 'Wrapped ' + metrics.year + (scope === 'demo' ? ' / Demo' : '');
     position.textContent = [i+1,slides.length].map(n => String(n).padStart(2,'0')).join(' / ');
     position.hidden = track.hidden = slides.length === 1;
@@ -281,6 +368,10 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
   function close() {
     if (closed) return;
     closed = true;
+    turner.stop();
+    stopCount?.();
+    stopParty?.();
+    music.close();
     releaseCard?.();
     if (dialog.open) dialog.close();
     dialog.remove();
@@ -298,10 +389,10 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
       close();
       return;
     }
-    const keys = { ArrowLeft:index - 1, ArrowRight:index + 1, Home:0, End:slides.length - 1 };
+    const keys = { ArrowLeft:target - 1, ArrowRight:target + 1, Home:0, End:slides.length - 1 };
     if (Object.hasOwn(keys,e.key)) {
       e.preventDefault();
-      if (keys[e.key] !== index) go(keys[e.key]);
+      if (keys[e.key] !== target) go(keys[e.key]);
     }
   });
   let start;
@@ -313,18 +404,23 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
     const dx = e.changedTouches[0].clientX - start.clientX;
     const dy = e.changedTouches[0].clientY - start.clientY;
     start = null;
-    if (Math.abs(dx) > Math.max(55,2 * Math.abs(dy))) go(index + (dx < 0 ? 1 : -1));
+    if (Math.abs(dx) > Math.max(55,2 * Math.abs(dy))) go(target + (dx < 0 ? 1 : -1));
   }, { passive:true });
-  go(0);
+  paint(0);
   next.autofocus = true;
   document.body.append(dialog);
   dialog.showModal();
+  if (!calm.matches) turn(0, true);
   return { close, update(nextData) {
     if (closed) return;
     metrics = nextData.metrics;
     scope = nextData.scope ?? scope;
-    const id = slides[index].id;
+    // Refresh in place: a sync is not a reason to turn the cube.
+    const id = slides[target].id;
     slides = slidesFor();
-    go(Math.max(0, slides.findIndex(s => s.id === id)));
+    if (flying) settle();
+    target = Math.max(0, slides.findIndex(s => s.id === id));
+    paint(target);
+    dialog.classList.remove('tdw-moving');
   } };
 }

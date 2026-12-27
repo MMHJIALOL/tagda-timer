@@ -137,7 +137,7 @@ Five sources, one at a time, chosen in Settings → Timing input:
   without making a turn; dragging also saves the resulting view. **Reset view**
   and **Reset keys** restore those controls independently. Starting orientation
   follows the trainer by default and changes an active solve only on its next reset.
-- **Smart cube (GAN)**: standard 3×3 practice with first-turn-to-solved timing.
+- **Smart cube (GAN or MoYu WeiLong V11 AI preview)**: standard 3×3 practice with first-turn-to-solved timing.
   Completed scramble moves turn green; a wrong turn shows corrective moves.
   Click a saved time for move playback and solve analysis. While connected,
   Settings → Smart cube controls preview size and rear sticker visibility.
@@ -145,9 +145,11 @@ Five sources, one at a time, chosen in Settings → Timing input:
   [the demo instructions](docs/smart-cube-demo.md) and
   [capture and analysis details](docs/smart-cube-implementation.md).
 
-Bluetooth smart timers are deliberately **not** supported. Every model speaks its own
-encrypted protocol, and code that has never been tested on one would be a button that fails silently.
-The aux route works with any Stackmat, which is what those timers imitate anyway.
+For a **GAN Smart Timer**, select **GAN Bluetooth** under **Where times come from**.
+Close Settings, click **Connect** below the clock and choose the GAN-ST device in Chrome
+on desktop or Android. Space starts optional inspection. Reset or disconnect during a
+solve cancels it. The final time comes directly from the timer. Tested by replaying
+GAN-STv420D notifications. Races and daily challenges keep their own input settings.
 
 ### Around the clock
 
@@ -735,8 +737,9 @@ updates the variables live: drag a slider and the app changes as you drag, no re
 - Custom accent colours on top of any theme (every screenshot in this README is the *Cells*
   background in a different palette, made with just the accent, secondary and background
   colours).
-- Backgrounds: ten animated WebGL shaders (aurora, curtains, mesh, plasma, grid, stars, beams,
-  waves, smoke, cells), a gradient you build from 2-3 colour pickers (angle, linear or radial,
+- Backgrounds: seventeen animated WebGL shaders, picked from pictures (aurora, curtains, mesh,
+  plasma, smoke, waves, liquid metal, marble, raindrops, cube stack, topographic, constellation,
+  cells, grid, stars, beams, snowfall), a gradient you build from 2-3 colour pickers (angle, linear or radial,
   13 presets, or raw CSS), a solid colour, **your own image**, or **your own looping video**.
   Uploaded media is stored in your browser and never leaves your machine. **Reduce effects**
   keeps the background still and turns glass off, and switches itself on where WebGL is drawn
@@ -828,6 +831,12 @@ settings follow you across devices. The first sign-in on a device asks once whet
 merge what is already there. A deleted solve stays deleted everywhere, instead of coming
 back from another device. One username is shared by your account, race rooms and the SOTD
 leaderboard, and can be edited from the account box.
+
+### Share statistics API
+
+Signed-in users can opt in to a revocable, read-only JSON feed of recent synced
+solve results for external dashboards. See [the API documentation](docs/stats-sharing.md)
+for setup, authentication, privacy limits and the response format.
 
 ### Offline
 A service worker (`sw.js`) keeps a copy of the app, so the site opens with no connection
@@ -1002,6 +1011,17 @@ deploys it through Cloudflare's Git integration, or by hand:
 npx wrangler deploy
 ```
 
+For pull requests, enable **Builds for Preview branches** in the Worker's
+**Settings → Builds → Previews Base** and set **Preview command** to
+`npx wrangler preview`. Keep `npx wrangler deploy` on `main`. The older
+`npx wrangler versions upload` targets the production Worker's version history.
+Push a new commit to test a command change because a retry reuses the old command.
+
+The `previews` block in `wrangler.jsonc` gives the timer the branch's assets and
+separate stats guard state. The Worker has no production replay bucket, Firebase
+credentials or TURN secrets in previews. Use test resources for those features.
+The browser app still uses its usual Firebase configuration.
+
 `_headers` sets the caching that matters: `vendor/` and the fonts are cached for a year,
 `sw.js` is never cached, and `js/`, `css/` and `index.html` are revalidated on every load, so a
 deploy can never leave a visitor with half the old app and half the new one. `.assetsignore`
@@ -1096,9 +1116,13 @@ enforced: [ADMIN.md](ADMIN.md).
 
 ---
 
+## Background appearance troubleshooting
+
+See [Background appearance incident report and regression checks](docs/background-bugs.md).
+
 ## Not in this version
 
-Bluetooth smart timers and smart-cube protocols other than GAN.
+Other Bluetooth timers and smart-cube protocols other than GAN and the MoYu WeiLong V11 AI preview.
 
 Fewest Moves has no NISS helper, insertion finder or skeleton tools. It gives you the
 clock, the box, the move count and an honest verdict; the thinking is yours. It is also

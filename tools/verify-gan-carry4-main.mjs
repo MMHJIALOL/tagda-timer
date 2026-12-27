@@ -25,7 +25,7 @@ try{
   await page.evaluate(()=>document.querySelector('#btn-settings').click());
   const row=page.locator('#drawer-body .smart-device-row');
   await page.waitForFunction(()=>!document.querySelector('.smart-device-connect')?.disabled);
-  await row.getByRole('button',{name:'Connect cube',exact:true}).click();
+  await row.getByRole('button',{name:'Connect GAN',exact:true}).click();
   await row.getByText('Make one slow turn and undo it, then wait for the cube state',{exact:true}).waitFor();
   assert.equal(await row.locator('.smart-device-name').textContent(),'GAN i Carry 4');
   assert.notEqual(await page.evaluate(()=>tagdatimer.settings.inputMode),'smart');
@@ -60,7 +60,7 @@ try{
   assert.equal(await page.evaluate(()=>window.__carry4Disconnects),0);
   await page.evaluate(()=>tagdatimer.disconnectSmartCube());
   assert.equal(await page.evaluate(()=>tagdatimer.settings.inputMode),'timer');
-  await page.reload();await page.waitForFunction(()=>tagdatimer?.solves.some(s=>s.smartCube),null,{timeout:60000});
+  await page.reload();await page.waitForFunction(()=>window.tagdatimer?.solves?.some(s=>s.smartCube),null,{timeout:60000});
   await page.evaluate(()=>tagdatimer.openSmartAnalysis(tagdatimer.solves.find(s=>s.smartCube)));
   await page.getByRole('dialog',{name:'Smart cube analysis'}).waitFor();
   await page.getByRole('button',{name:'Next turn',exact:true}).click();

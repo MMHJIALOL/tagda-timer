@@ -22,16 +22,20 @@ const base = process.argv[2] || 'http://127.0.0.1:5388';
         return remove(type, listener, options);
       };
     });
-    await context.route(/\/vendor\/gan\/gan-3\.0\.2\.js$/, route => route.fulfill({
+    // Both brands get the same synthetic cube; only the module path, export and device name differ.
+    for (const [pattern, fitSource, connectName, deviceName] of [
+      [/\/vendor\/gan\/gan-3\.0\.2\.js$/, '/vendor/gan/gan-3.0.2.js?production', 'connectGanCube', 'GANi4'],
+      [/\/vendor\/moyu\/moyu\.js$/, '/vendor/moyu/moyu.js?production', 'connectCube', 'WCU_MY32_TEST'],
+    ]) await context.route(pattern, route => route.fulfill({
       contentType:'application/javascript', body:`
-        export { cubeTimestampLinearFit } from '/vendor/gan/gan-3.0.2.js?production';
-        export function connectGanCube() {
+        export { cubeTimestampLinearFit } from '${fitSource}';
+        export function ${connectName}() {
           window.__cubeConnects++;
           window.__cubeActivation = navigator.userActivation.isActive;
           window.__cubeInputAtChooser = tagdatimer.settings.inputMode;
           if (window.__cubeCancel) return Promise.reject(new DOMException('No device selected', 'NotFoundError'));
           const emit = event => { for (const listener of window.__cubeListeners) listener(event); };
-          return Promise.resolve({ deviceName:'GANi4',
+          return Promise.resolve({ deviceName:'${deviceName}',
             events$:{subscribe(listener){ window.__cubeListeners.add(listener); return {unsubscribe(){window.__cubeListeners.delete(listener);}}; }},
             async sendCubeCommand({type}) {
               if(type==='REQUEST_FACELETS') {
@@ -55,7 +59,7 @@ const base = process.argv[2] || 'http://127.0.0.1:5388';
       tagdatimer.setSetting('bgMode','solid');
     });
     const row = page.locator('#drawer-body .smart-device-row');
-    const connect = row.getByRole('button',{name:'Connect cube',exact:true});
+    const connect = row.getByRole('button',{name:'Connect GAN',exact:true});
 
     await page.locator('#btn-settings').click();
     await connect.waitFor();
@@ -81,6 +85,23 @@ const base = process.argv[2] || 'http://127.0.0.1:5388';
     await page.evaluate(() => { window.__cubeDelay=false; });
     await page.screenshot({path:'docs/smart-cube-connection-settings.png'});
     console.log('PASS: distinct searchable Bluetooth row, live chooser activation, cancellation keeps keyboard, pairing switches input and shows model/battery');
+
+    const moyu = row.getByRole('button',{name:'Connect MoYu V11 AI',exact:true});
+    await row.getByRole('button',{name:'Disconnect',exact:true}).click();
+    await moyu.waitFor();
+    await page.evaluate(() => { window.__cubeCancel=true; });
+    await moyu.click();
+    await row.getByText('Pairing cancelled. You can try again.',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => tagdatimer.settings.inputMode),'timer');
+    await page.evaluate(() => { window.__cubeCancel=false; window.__cubeDelay=true; window.__cubeActivation=false; });
+    await moyu.click();
+    await row.getByText('Connected',{exact:true}).waitFor();
+    await row.getByText('84% battery · Smart cube input',{exact:true}).waitFor();
+    assert.equal(await page.evaluate(() => window.__cubeActivation),true);
+    assert.equal(await page.evaluate(() => tagdatimer.settings.inputMode),'smart');
+    assert.equal(await row.locator('.smart-device-name').textContent(),'MoYu WeiLong AI');
+    await page.evaluate(() => { window.__cubeDelay=false; });
+    console.log('PASS: MoYu pairing has live chooser activation, cancellation keeps keyboard, pairing switches input and shows model/battery');
 
     await page.locator('#drawer-close').click();
     await page.locator('#btn-gear').click();
@@ -128,7 +149,7 @@ const base = process.argv[2] || 'http://127.0.0.1:5388';
       });
       const phoneRow = phone.locator('#drawer-body .smart-device-row');
       await phone.waitForFunction(() => !document.querySelector('.smart-device-connect')?.disabled);
-      await phoneRow.getByRole('button',{name:'Connect cube',exact:true}).click();
+      await phoneRow.getByRole('button',{name:'Connect GAN',exact:true}).click();
       await phoneRow.getByText('Connected',{exact:true}).waitFor();
       await phoneRow.scrollIntoViewIfNeeded();
       const fits = await phoneRow.evaluate(element => {
@@ -153,7 +174,8 @@ const base = process.argv[2] || 'http://127.0.0.1:5388';
     });
     const unavailable=noBluetooth.locator('.smart-device-row');
     await unavailable.getByText('Bluetooth unavailable',{exact:true}).waitFor();
-    assert.equal(await unavailable.getByRole('button',{name:'Connect cube',exact:true}).isDisabled(),true);
+    assert.equal(await unavailable.getByRole('button',{name:'Connect GAN',exact:true}).isDisabled(),true);
+    assert.equal(await unavailable.getByRole('button',{name:'Connect MoYu V11 AI',exact:true}).isDisabled(),true);
     console.log('PASS: unsupported browser explains Bluetooth availability and disables pairing');
     await unsupported.close();
     await context.close();

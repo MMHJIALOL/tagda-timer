@@ -1,3 +1,5 @@
+import { ganTimerInput } from './gan-timer.js';
+import { pickerGroups, selectSession, pinButton, chooseEventSession } from './session-picker.js';
 import { restorePreset } from './settings-presets.js';
 import { t, translateDOM } from './i18n.js';
 /* ===========================================================
@@ -12,7 +14,7 @@ import { competitionResult } from './competition-stats.js';
 import { activeGearId, Gear, gearLabel } from './gear.js';
 import { EVENTS, EVENT_ORDER, MODES, modesForEvent, eventOf, modeOf, virtualSize,
          relayLabel } from './events.js';
-import { ScrambleQueue, WARM_ALL, setFor, loadSetFor, previewOf, generate } from './scramble.js';
+import { ScrambleQueue, setFor, loadSetFor, previewOf, generate } from './scramble.js';
 import { createLearn } from './learnmode.js';
 import { Timer, INSPECT_MS } from './timer.js';
 import { createSolveMotion } from './solve-motion.js';
@@ -30,6 +32,7 @@ import { AVG_MIN, historyAverages, statisticsAverages, recordAverages } from './
 import { solveAverageRecords } from './solve-records.js';
 import { averageHeading, editAverage, setAverageEditing } from './average-editor.js';
 import { renderMiniTrend } from './charts.js';
+import { BACKGROUND_KEYS, noteBackgroundEdit, protectBackgroundEdits, backgroundSettingsChanged } from './appearance-sync.js';
 import { DEFAULTS, loadSettings, saveSettings, isOwnSettingsWrite, applyTheme, applyBackground, themeColors, setAlbumTint, paintBackgroundColors, liquidGlassOK, TEXT_COLOR_KEYS } from './theme.js';
 import { chooseInspection, mergeInspection } from './inspection-setting.js';
 import { loadLibraryPrefs } from './alglibrary.js';
@@ -606,9 +609,9 @@ async function openPanel(title, builder, opts, ...args) {
   m.openDrawer(title, m[builder](...args), opts);
 }
 
-/* One ready scramble for every event, kept across reloads (csTimer's trick),
-   so picking any event shows its scramble at once. See ScrambleQueue. */
-const queue = new ScrambleQueue(3, { persist: 'tagda.readyScrambles', warm: WARM_ALL });
+/* Keep one spare for the active puzzle and stash unused scrambles when switching.
+   Never build unrelated solver tables in the background. */
+const queue = new ScrambleQueue(1, { persist: 'tagda.readyScrambles' });
 const learn = createLearn(app);
 app.learn = learn;
 const bg = new Background($('#bg-shader'), $('#bg-media'));
@@ -640,6 +643,7 @@ window.addEventListener('tt-celebrate', (e) => bg.throttle(e.detail.on ? 20 : 0)
 const cube = new CubeView($('#cube-holder'), $('#cube-fallback'));
 let previewBooted = false, previewStarting = null;   // see syncPreviewCube
 let timer = null;
+let syncGanTimer;
 let cubeDrag = null;
 const enableWidgets = wireWidgets();
 
@@ -700,8 +704,7 @@ async function init() {
     app.sessions = [s];
     app.settings.sessionId = s.id;
   }
-  app.session = app.sessions.find(s => s.id === app.settings.sessionId) || app.sessions[0];
-  app.settings.sessionId = app.session.id;
+  selectSession(app, app.sessions.find(s => s.id === app.settings.sessionId) || app.sessions[0]);
   if (app.session.event) app.settings.event = app.session.event;
 
   /* The algorithm library's "Train these cases" lands here. It is applied
@@ -1588,6 +1591,39 @@ function watchScrambleWidth() {
   document.fonts?.addEventListener?.('loadingdone', refit);
 }
 
+function fitScrambleToLine(node) {
+  if (!node) return;
+  node.style.fontSize = '';
+  node.classList.remove('compact');
+  fitScrambleWidth(node);
+
+  // Grid rows have a saved height. On phones the whole card, including the
+  // controls and preview, is capped to leave room for the centered clock.
+  const phone = isPhone();
+  if ((!phone && !node.closest('.layout-content')) || !node.clientHeight) return;
+  const wrap = node.parentElement;
+  const fits = phone
+    ? () => wrap.scrollHeight <= wrap.parentElement.clientHeight
+    : () => node.scrollHeight <= node.clientHeight && node.scrollWidth <= node.clientWidth;
+  if (fits()) return;
+  if (!phone) {
+    node.classList.add('compact');
+    if (fits()) return;
+  }
+
+  // Wrapping changes the line count in steps. Find the largest readable
+  // size that fits, leaving very long lists scrollable at the minimum.
+  let high = parseFloat(getComputedStyle(node).fontSize);
+  let low = Math.min(12, high);
+  while (high - low > .25) {
+    const mid = (low + high) / 2;
+    node.style.fontSize = mid + 'px';
+    if (fits()) low = mid;
+    else high = mid;
+  }
+  node.style.fontSize = low + 'px';
+}
+
 /**
  * Keep a single-line scramble on a single line.
  *
@@ -1599,9 +1635,7 @@ function watchScrambleWidth() {
  * There is a floor: a 7x7 scramble squeezed onto one line would be unreadable,
  * so anything that would need to shrink past 55% is allowed to wrap instead.
  */
-function fitScrambleToLine(node) {
-  if (!node) return;
-  node.style.fontSize = '';
+function fitScrambleWidth(node) {
   /* A phone sets the scramble at one size in a card and lets it wrap,
      balanced (css/phone.css); squeezing it onto one line there is unreadable.
      Only a very long one (a 7x7, a megaminx) is made smaller, to stay clear of
@@ -1688,6 +1722,17 @@ function fitScrambleHeight(node) {
 /** States during which focus mode keeps everything but the timer off screen. */
 const FOCUS_STATES = new Set(['holding', 'ready', 'inspecting', 'running']);
 
+// A captured widget can be exactly as wide as "0.00". Use the current
+// typeface and suffix instead of reserving space for at least five digits.
+function measureWidgetClock() {
+  if (!document.body.classList.contains('layout-custom')) return;
+  const display = $('#timer-display');
+  const digits = getComputedStyle($('#time-main'));
+  const penalty = getComputedStyle($('#time-penalty'));
+  const width = parseFloat(digits.width) + parseFloat(penalty.width) + parseFloat(penalty.marginLeft);
+  if (width > 0) display.style.setProperty('--widget-clock-em', (width / parseFloat(digits.fontSize)).toFixed(4));
+}
+
 function wireTimer() {
   const display = $('#timer-display');
   const main = $('#time-main');
@@ -1702,13 +1747,18 @@ function wireTimer() {
   // Character count stays constant through most ticks. Resize only when the
   // displayed time gains a digit or a penalty adds to its width.
   const fitDigits = () => {
+    let changed = false;
     for (const [key, value] of [
       ['--clock-chars', main.textContent.trim().length],
       ['--clock-penalty', pen.textContent ? 1 : 0],
     ]) {
-      if (display.style.getPropertyValue(key) !== String(value)) display.style.setProperty(key, value);
+      if (display.style.getPropertyValue(key) === String(value)) continue;
+      display.style.setProperty(key, value);
+      changed = true;
     }
+    if (changed) measureWidgetClock();
   };
+  document.fonts?.addEventListener?.('loadingdone', measureWidgetClock);
   const digitsObserver = new MutationObserver(fitDigits);
   for (const node of [main, pen]) digitsObserver.observe(node, { childList: true, characterData: true, subtree: true });
   fitDigits();
@@ -2945,8 +2995,8 @@ async function recordSolve({ timeMs, penalty = 'none', inspectionMs = 0, splits 
     ...(smartCapture ? {
       id: smartCapture.id, sessionId: smartCapture.context.sessionId, event: '333', mode: 'wca',
       scramble: smartCapture.context.scramble, createdAt: smartCapture.createdAt, caseId: null, caseName: null,
-      smartCube: { schemaVersion: 1, captureId: smartCapture.id, source: smartCapture.simulated ? 'simulation' : 'gan',
-        deviceModel: smartCapture.connections[0]?.deviceModel || 'GAN', completeness: smartCapture.completeness,
+      smartCube: { schemaVersion: 1, captureId: smartCapture.id, source: smartCapture.simulated ? 'simulation' : smartCapture.connections[0]?.brand || 'gan',
+        deviceModel: smartCapture.connections[0]?.deviceModel || 'Smart cube', completeness: smartCapture.completeness,
         timingMethod: smartCapture.timingMethod, timingQuality: smartCapture.timingQuality,
         qtm: smartCapture.moves.reduce((n,m)=>n+(m.move.endsWith('2') ? 2 : 1),0), analysisVersion: 1 },
     } : {}),
@@ -4405,12 +4455,18 @@ app.switchSession = async (id, { keepVirtual = false } = {}) => {
     app.settings.inputMode = 'timer';
   }
   if (wasVirtual || s.virtual) timer?.reset();
-  app.session = s;
-  app.settings.sessionId = id;
+  selectSession(app, s);
   if (s.event) { app.settings.event = s.event; syncEventConfig(); }
   if (wasVirtual || s.virtual || document.body.dataset.input !== inputMode()) applyInputMode(false);
   if (!await loadSessionSolves(s)) return;
-  const saved = persist({ immediate: wasVirtual || !!s.virtual });
+  if (changedEvent) {
+    timer.reset();
+    app.scrambleHistory = [];
+    const ev = eventOf(s.event);
+    cube.configure(ev.puzzle, modeOf(app.settings.mode).view || app.settings.cubeView);
+    if (dailyCtl()?.engaged) dailyCtl().setEvent(s.event);
+  }
+  const saved = persist({ immediate: true });
   // Two relay sessions are the same event and different puzzle lists, so the
   // event alone does not settle whether the scramble has to be thrown away.
   refreshQueue(); nextScramble({ clear: changedEvent || wasRelay || relayOn() });
@@ -4420,20 +4476,23 @@ app.switchSession = async (id, { keepVirtual = false } = {}) => {
   if (app.session.id === id) toast(t('Switched to {name}', { name: s.name }));
 };
 
-app.newSession = async () => {
-  const virtual = virtualLive();
-  const n = app.sessions.filter(s => s.event === app.settings.event && !!s.virtual === virtual).length + 1;
-  const short = eventOf(app.settings.event).short;
+app.toggleSessionPin = id => {
+  const pins = new Set(app.settings.pinnedSessions);
+  if (!pins.delete(id)) pins.add(id);
+  app.settings.pinnedSessions = app.sessions.filter(s => pins.has(s.id)).map(s => s.id);
+  persist({ immediate: true });
+};
+
+app.newSession = async (event = app.settings.event, virtual = virtualLive()) => {
+  const prefix = (virtual ? 'Virtual · ' : '') + eventOf(event).short;
+  const names = new Set(app.sessions.map(s => s.name));
+  let n = app.sessions.filter(s => s.event === event && !!s.virtual === virtual).length + 1;
+  while (names.has(prefix + ' · ' + n)) n++;
   const s = {
-    id: uid(),
-    name: virtual ? `Virtual · ${short} · ${n}` : `${short} · ${n}`,
-    event: app.settings.event,
-    createdAt: Date.now(),
-    order: app.sessions.length,
-    /* A new session started while a relay is on races the same list — "new
-       session" is for a fresh set of averages, not a different relay. */
-    ...(relayList() ? { relay: [...relayList()] } : {}),
+    id: uid(), name: prefix + ' · ' + n, event,
+    createdAt: Date.now(), order: app.sessions.length,
     ...(virtual ? { virtual: true } : {}),
+    ...(eventOf(event).relay && relayList() ? { relay: [...relayList()] } : {}),
   };
   await Sessions.put(s);
   app.sessions.push(s);
@@ -4543,8 +4602,7 @@ function restoreFromRace() {
     || app.sessions.find(x => !x.race);
   app.settings.raceReturnSession = null;
   if (!target || target.id === app.session.id) return;
-  app.session = target;
-  app.settings.sessionId = target.id;
+  selectSession(app, target);
   if (target.event) app.settings.event = target.event;
 }
 
@@ -4581,6 +4639,7 @@ app.deleteSession = async (id) => {
   await Solves.clearSession(id);
   await Sessions.del(id);
   if (sets.length) { await app.competitionRefresh(); await (await import('./competition-replay.js')).cleanupCompetitionMedia(); }
+  if (app.settings.pinnedSessions?.includes(id)) app.toggleSessionPin(id);
   app.sessions = app.sessions.filter(s => s.id !== id);
   app.sessionCounts.delete(id);
   if (app.session.id === id) await app.switchSession(app.sessions[0].id);
@@ -4752,6 +4811,11 @@ function applyInputView() {
   const bar = $('#stackmat-bar');
   if (form) form.hidden = mode !== 'manual';
   if (bar) bar.hidden = mode !== 'stackmat';
+  if (timer) {
+    syncGanTimer ??= ganTimerInput(timer, () => inputMode() === 'gan' && !movesMode()
+      && !stackmatShut() && !modalOpen() && !!app.scramble?.scramble);
+    syncGanTimer(mode === 'gan' && !movesMode());
+  }
   const hint = $('#timer-hint');
   if (hint) hint.hidden = mode !== 'timer' && mode !== 'virtual';
   updateHint();
@@ -4834,10 +4898,10 @@ document.addEventListener('smart-cube-connection-change', event => {
   smartCubeInputRequested = false;
   if (app.settings.inputMode !== 'smart') app.setSetting('inputMode', 'smart');
 });
-app.connectSmartCube = () => {
-  if (!smartCube?.protocol) return Promise.reject(new Error(t('Bluetooth is still loading. Try again.')));
+app.connectSmartCube = brand => {
+  if (!(brand === 'moyu' ? smartCube?.moyu : smartCube?.protocol)) return Promise.reject(new Error(t('Bluetooth is still loading. Try again.')));
   smartCubeInputRequested = true;
-  return smartCube.connect().finally(() => {
+  return smartCube.connect(brand).finally(() => {
     // FACELETS can arrive after the initial command resolves. Keep the intent
     // until that verified state arrives, or until pairing has failed/cancelled.
     if (!smartCube.connection || smartCube.connectionState === 'connected') smartCubeInputRequested = false;
@@ -4966,8 +5030,7 @@ async function syncVirtualSession() {
   // Assigned before the first await, so a race or daily attempt that switches
   // session straight after this remembers the right one to come back to.
   const s = sessionFor(ev, want);
-  app.session = s;
-  app.settings.sessionId = s.id;
+  selectSession(app, s);
   void persist({ immediate: true });
   return loadSessionSolves(s);
 }
@@ -5171,14 +5234,16 @@ function adoptCloudChanges() {
     if (isOwnSettingsWrite(value)) value = {
       inspection: value.inspection, inspectionUpdatedAt: value.inspectionUpdatedAt,
     };
-    value = mergeInspection(app.settings, value);
+    value = protectBackgroundEdits(app.settings, mergeInspection(app.settings, value));
     // Our own push comes back as a new object with the same contents; applying
     // that would reset a multi-phase solve already under way for nothing.
     if (JSON.stringify({ ...app.settings, ...value }) === JSON.stringify(app.settings)) return;
+    const backgroundChanged = backgroundSettingsChanged(app.settings, value);
     Object.assign(app.settings, value);
     // Adopted but not applied, a theme changed on the phone only showed up
     // here after a reload.
     applyAll();
+    if (backgroundChanged) dispatchEvent(new Event('tt-background-settings'));
   });
 }
 
@@ -5815,7 +5880,7 @@ app.persist = persist;
    app looks; and re-entering a Spotify client ID to undo a colour change would
    be a nasty surprise. Nothing in the database is touched either way. */
 const RESET_KEEPS = [
-  'event', 'mode', 'sessionId', 'returnSessionId', 'allowedCases', 'multiCount',
+  'event', 'mode', 'sessionId', 'pinnedSessions', 'recentSessionIds', 'returnSessionId', 'allowedCases', 'multiCount',
   // The reset is a new inspection choice, newer than even a device whose
   // clock was ahead of ours when its last choice synced.
   'inspectionUpdatedAt',
@@ -5842,6 +5907,7 @@ app.resetSettings = () => {
   // settings object nothing else reads.
   for (const k of Object.keys(app.settings)) delete app.settings[k];
   Object.assign(app.settings, structuredClone(DEFAULTS), kept);
+  BACKGROUND_KEYS.forEach(key => noteBackgroundEdit(app.settings, key));
   chooseInspection(app.settings, app.settings.inspection);
   persist({ immediate: true, replace: true });
   applyAll();
@@ -5871,6 +5937,7 @@ app.setSetting = (k, v) => {
   if (k === 'inputMode') smartCubeInputRequested = false;
   if (k === 'inspection') chooseInspection(app.settings, v);
   else app.settings[k] = v;
+  noteBackgroundEdit(app.settings, k);
   if (k === 'inputMode') {
     applyAll(k);
     return persist({ immediate: true });
@@ -5924,7 +5991,8 @@ function applyAll(changed) {
   // A bigger preview can push a dragged widget off screen, so re-clamp it —
   // and it also takes more room away from the rail beside it.
   if (changed === 'cubeSize') { cubeDrag?.apply(); measureLayout(); }
-  if (!changed || ['scrambleSize', 'density', 'sidebarWidth', 'panelStyle'].includes(changed)) {
+  if (!changed || ['timerFont', 'timerWeight'].includes(changed)) measureWidgetClock();
+  if (!changed || ['scrambleSize', 'scrambleFont', 'density', 'sidebarWidth', 'panelStyle'].includes(changed)) {
     fitScrambleToLine($('#scramble-text'));
   }
   // Anything that changes how wide the times list is, or how big its type is,
@@ -6043,6 +6111,22 @@ const openRelayBuilder = () => openPanel('Relay', 'buildRelay', {}, app);
 app.openRelayBuilder = openRelayBuilder;
 
 async function setEvent(id) {
+  if (id === app.settings.event) return true;
+  if (!eventOf(id).relay) {
+    if (document.querySelector('.event-session[open]')) return false;
+    const virtual = app.settings.inputMode === 'virtual' && !!virtualSize(id);
+    const current = app.session.id;
+    const choice = await chooseEventSession(app, id, virtual);
+    if (!choice || current !== app.session.id) return false;
+    if (choice === 'new') await app.newSession(id, virtual);
+    else if (choice !== 'continue') await app.switchSession(choice.id);
+    if (choice !== 'continue') return app.settings.event === id;
+  }
+  await applyEvent(id);
+  return app.settings.event === id;
+}
+
+async function applyEvent(id) {
   smartCube?.interrupt('Event changed');
   if (competitionTiming()) await leaveCompetition();
   /* Relay is not an event you can simply switch to: it is a relay, and a
@@ -6177,8 +6261,7 @@ async function applyTrainerHandoff() {
     const s = await trainingSession(modeId, event);
     // Same as setMode: picking Random state afterwards puts you back here.
     if (app.session && s.id !== app.session.id && !isTrainerSession(app.session)) app.settings.returnSessionId = app.session.id;
-    app.session = s;
-    app.settings.sessionId = s.id;
+    selectSession(app, s);
   }
   app.settings.mode = modeId;
 
@@ -6196,7 +6279,8 @@ async function applyTrainerHandoff() {
     : t('{mode} — all {n} cases', { mode: mode.name, n: set.length }), { kind: 'good' });
 }
 
-app.setEvent = setEvent;
+app.setEvent = applyEvent;
+app.requestEvent = setEvent;
 app.setMode = setMode;
 
 app.reload = async () => {
@@ -6474,7 +6558,7 @@ const isTyping = () => {
   // whole keyboard — spacebar included — goes dead.
   return editable && a.offsetParent !== null;
 };
-const modalOpen = () => wrappedOpen || !!app.layoutEditor?.editing || !!$('.sotd-intro') || competitionOpen() || drawerOpen() || paletteOpen() || popoverOpen() || shareOpen() || reconOpen() || xp1Open() || announcementModal() || replayOpen();
+const modalOpen = () => wrappedOpen || !!app.layoutEditor?.editing || !!$('.event-session[open], .sotd-intro') || competitionOpen() || drawerOpen() || paletteOpen() || popoverOpen() || shareOpen() || reconOpen() || xp1Open() || announcementModal() || replayOpen();
 
 /* Swipe the scramble on a touch screen, the way csTimer does: left for the
    next one, right for the one before. Only on #scramble-zone, which is outside
@@ -6588,7 +6672,7 @@ function wireInput() {
      (see wireStackmat), and Escape cancels as usual. */
   let smSpace = false;
   document.addEventListener('keydown', (e) => {
-    if (e.code !== 'Space' || inputMode() !== 'stackmat' || isTyping() || modalOpen() || e.target.closest?.('[data-wrapped-launch]')) return;
+    if (e.code !== 'Space' || !['stackmat', 'gan'].includes(inputMode()) || isTyping() || modalOpen() || e.target.closest?.('[data-wrapped-launch]')) return;
     if (e.ctrlKey || e.metaKey || e.altKey) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -6840,28 +6924,37 @@ function wireChrome() {
     popover(e.currentTarget, [{ title: t('Scramble mode') }, ...list]);
   });
 
-  $('#btn-session').addEventListener('click', (e) => {
-    const list = app.sessions.map(s => ({
-      label: s.name,
-      badge: String(app.sessionCounts.get(s.id) || 0),
-      on: s.id === app.session.id,
-      onSelect: () => app.switchSession(s.id),
-      action: {
-        title: t('Edit {name}', { name: s.name }),
-        icon: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
-        onClick: () => editSession(anchor, s),
-      },
-    }));
-    const anchor = e.currentTarget;
+  $('#btn-session').addEventListener('click', e => showSessions(e.currentTarget));
+  function showSessions(anchor, expanded = new Set()) {
+    const refresh = () => {
+      const scroll = $('#popover').scrollTop;
+      showSessions(anchor, expanded);
+      $('#popover').scrollTop = scroll;
+    };
+    const list = pickerGroups(app, expanded, refresh, 'pop-title').flatMap(({ heading, rows, pinned }) => [
+      { node: heading },
+      ...rows.map(s => ({
+          label: s.name,
+          pin: pinButton(app, s),
+          badge: (pinned ? (EVENTS[s.event]?.short || '') + ' · ' : '') + (app.sessionCounts.get(s.id) || 0),
+          on: s.id === app.session.id,
+          onSelect: () => app.switchSession(s.id),
+          action: {
+            title: t('Edit {name}', { name: s.name }),
+            icon: '<svg viewBox="0 0 24 24"><path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/></svg>',
+            onClick: () => editSession(anchor, s),
+          },
+      })),
+    ]);
     popover(anchor, [
-      { title: t('Sessions') }, ...list, { sep: true },
-      { label: t('+ New session'), onSelect: () => app.newSession() },
-      { label: 'Manage…', onSelect: () => openPanel('Sessions', 'buildSessions', undefined, app) },
-      { sep: true },
       { label: t('Start Competition Mode'), onSelect: () => app.openCompetition() },
       { label: t('Competition history'), onSelect: () => app.competitionHistory() },
-    ]);
-  });
+      { sep: true },
+      { label: t('+ New session'), onSelect: () => app.newSession() },
+      { label: 'Manage…', onSelect: () => openPanel('Sessions', 'buildSessions', undefined, app) },
+      ...list,
+    ], { minWidth: 270 });
+  }
 
   $('#btn-stats').addEventListener('click', () => openPanel('Statistics', 'buildStats', { wide: true }, app));
   $('#btn-gear').addEventListener('click', () => openPanel('Your cubes', 'buildGear', { wide: true }, app));
@@ -7031,6 +7124,7 @@ function wireChrome() {
     },
     onLayout: () => {
       applyTiles(app.settings); applyTheme(app.settings);
+      measureWidgetClock();
       remeasureHistory(); fitScrambleToLine($('#scramble-text'));
     },
     notice: message => toast(message),

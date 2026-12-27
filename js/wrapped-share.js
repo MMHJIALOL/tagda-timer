@@ -2,9 +2,10 @@
    labels reach the canvas. Never copy strings out of a solve or session. */
 import { EVENTS } from './events.js';
 import { download, fmt } from './util.js';
+import { FACES } from './wrapped-cube.js';
 
 const W = 1080, H = 1920;
-const DISPLAY = '"Space Grotesk", system-ui, sans-serif';
+const DISPLAY = 'Inter, system-ui, sans-serif';
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 
 function yearOf(m) {
@@ -63,16 +64,16 @@ export function describeWrappedCard(m, { demo = false } = {}) {
 // calibrated rule, perforated edge, readout, and a line per result. Nothing
 // in the ornament is presented as a chart or a record.
 function paint(ctx, m, demo) {
-  const PAPER = '#f4ebde';
-  const INK = '#12100f';
-  const MUTED = '#58554d';
-  const RED = '#ae311a';
-  const RULE = '#b9aa94';
-  const EDGE = '#d6cbb9';
+  const PAPER = FACES.white.page;
+  const INK = '#1d1d20';
+  const MUTED = '#55555a';
+  const RED = FACES.white.pop;
+  const RULE = '#b9b6ae';
+  const EDGE = '#d3d0c8';
   const { count, label, stats } = cardFields(m);
   const L = 114, R = 966, WIDTH = R - L;
 
-  ctx.fillStyle = '#24201d';
+  ctx.fillStyle = '#1d1d20';
   ctx.fillRect(0, 0, W, H);
   // Paper grain is confined to the ticket and deterministic (no assets).
   const top = 79, bottom = 1841;
@@ -129,28 +130,31 @@ function paint(ctx, m, demo) {
 
   const readout = count.toLocaleString('en-US');
   text(readout, 105, 557, 247, 865, INK, { mono:true });
-  text(label.toUpperCase() + ' IN ' + m.year, L, 640, 48, 695, INK);
-  // Registration mark echoes the printed timing ruler.
-  ctx.fillStyle = '#de4728';
-  for (let i = 0; i < 4; i++) {
-    ctx.fillRect(914 + i * 13, 616 - i * 6, 9, 25 + i * 6);
-  }
+  text(label.toUpperCase() + ' IN ' + m.year, L, 640, 48, 600, INK);
+  // The six faces, in the order the recap turns through them.
+  Object.values(FACES).forEach((face, i) => {
+    ctx.fillStyle = face.page;
+    ctx.strokeStyle = INK;
+    ctx.lineWidth = 4;
+    ctx.fillRect(L + WIDTH - 226 + i * 38, 606, 32, 32);
+    ctx.strokeRect(L + WIDTH - 226 + i * 38, 606, 32, 32);
+  });
 
   mark(715);
   const rows = [stats[3], ...stats.slice(0, 3)];
   const jump = 193;
   rows.forEach(([key, value], index) => {
     const y = 756 + index * jump;
-    ctx.fillStyle = index === 0 ? INK : (index % 2 === 1 ? '#e9e2d5' : PAPER);
+    ctx.fillStyle = index === 0 ? INK : (index % 2 === 1 ? '#e0ddd5' : PAPER);
     ctx.fillRect(L, y, WIDTH, jump - 8);
-    text('0' + (index + 1), L + 24, y + 49, 28, 75, index === 0 ? '#ffc1ae' : RED, { mono:true });
+    text('0' + (index + 1), L + 24, y + 49, 28, 75, index === 0 ? FACES.yellow.glow : RED, { mono:true });
     text(key.toUpperCase(), L + 100, y + 60, 40, 705, index === 0 ? PAPER : INK);
     text(value, R - 24, y + 150, 86, 755, index === 0 ? PAPER : INK, { mono:true, align:'right' });
   });
 
   const perforation = 1579;
   line(perforation, MUTED, 3, [4, 9]);
-  ctx.fillStyle = '#252728';
+  ctx.fillStyle = '#1d1d20';
   for (const x of [53, 1027]) {
     ctx.beginPath();
     ctx.arc(x, perforation, 22, 0, Math.PI * 2);

@@ -69,6 +69,13 @@ body.recon-open #toasts, body.xp1-open #toasts { bottom: calc(96px + env(safe-ar
 .sheet-body > * { flex-shrink: 0; }
 .sheet-label { font-size: 13px; font-weight: 600; color: var(--text-dim); margin: 2px 4px -6px; }
 
+/* The background picker: short enough to leave the background in view, with the
+   full-screen drawer it came from out of the way (bg-picker.js). */
+.bg-sheet { max-height: 56dvh; }
+.bg-sheet .bg-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+body:has(.bg-sheet) .sheet-scrim { background: none; }
+body:has(.bg-sheet:not(.closing)) #drawer { visibility: hidden; }
+
 /* A grouped list: rows in one card, hairlines between them. */
 .sheet-rows {
   display: flex; flex-direction: column;
@@ -430,7 +437,7 @@ body.ph #timer-hint {
   font-size: 12.5px; letter-spacing: 0; color: var(--text-faint);
 }
 body.ph #phase-readout, body.ph #phase-live, body.ph #relay-now,
-body.ph #pace-ghost, body.ph #hold-bar, body.ph #manual-entry, body.ph #stackmat-bar { order: 5; margin-top: 14px; }
+body.ph #pace-ghost, body.ph #hold-bar, body.ph #manual-entry, body.ph #gan-bar, body.ph #stackmat-bar { order: 5; margin-top: 14px; }
 body.ph #pace-ghost { width: min(320px, 80vw); }
 /* Fewest Moves puts its hour and its solution where the timer's buttons go. */
 body.ph .fmc-zone { order: 3; margin-top: 20px; width: 100%; }

@@ -62,6 +62,7 @@ async function openPalette(page) {
 async function verifySlide(page, name, reduced, count) {
   const current = page.locator(slide(name));
   await current.waitFor();
+  await page.waitForFunction(() => !document.querySelector('dialog.tdw-moving'));
   const state = await page.locator(dialog).evaluate(async d => {
     await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
     const box = d.getBoundingClientRect();
@@ -146,7 +147,7 @@ async function run(browser, { label, width, height, count, signed = false, offli
       await page.waitForFunction(async () => {
         const { APP_VERSION } = await import('/js/version.js');
         const names = ['/js/wrapped.js', '/js/wrapped-ui.js', '/js/wrapped-metrics.js',
-          '/js/wrapped-share.js', '/css/wrapped.css?v=' + APP_VERSION];
+          '/js/wrapped-share.js', '/js/wrapped-cube.js', '/js/wrapped-music.js', '/css/wrapped.css?v=' + APP_VERSION];
         return (await Promise.all(names.map(u => caches.match(u)))).every(Boolean);
       }, null, { timeout: 30000 });
       await context.setOffline(true);
@@ -204,6 +205,13 @@ async function run(browser, { label, width, height, count, signed = false, offli
       else if (width < 1024) await page.locator(dialog + ' .tdw-next').tap();
       else await page.locator(dialog + ' .tdw-next').click();
       await verifySlide(page, name, reduced, count);
+    }
+    if (!reduced && slides.length > 4) {
+      // Quick presses during a turn must still end on the last chapter asked for.
+      await page.keyboard.press('Home');
+      await verifySlide(page, slides[0], reduced, count);
+      for (let i = 0; i < 3; i++) await page.keyboard.press('ArrowRight');
+      await verifySlide(page, slides[3], reduced, count);
     }
     if (keyboard) await page.keyboard.press('Escape');
     else if (signed) await page.evaluate(() => window.dispatchEvent(new Event('sync:identity-changed')));
@@ -264,7 +272,7 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
       await page.waitForFunction(async () => {
         const { APP_VERSION } = await import('/js/version.js');
         const names = ['/js/wrapped.js', '/js/wrapped-ui.js', '/js/wrapped-metrics.js', '/js/wrapped-share.js',
-          '/js/wrapped-worker.js', '/css/wrapped.css?v=' + APP_VERSION];
+          '/js/wrapped-worker.js', '/js/wrapped-cube.js', '/js/wrapped-music.js', '/css/wrapped.css?v=' + APP_VERSION];
         return (await Promise.all(names.map(u => caches.match(u)))).every(Boolean);
       });
       await context.setOffline(true);
@@ -343,6 +351,7 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
     const expectCover = async () => {
       const cover = page.locator(slide('cover'));
       await cover.waitFor();
+      await page.waitForFunction(() => !document.querySelector('dialog.tdw-moving'));
       assert.match(await cover.innerText(), new RegExp((count - 1).toLocaleString('en-US') + '\\s+solves', 'i'));
     };
 
