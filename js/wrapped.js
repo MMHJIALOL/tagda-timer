@@ -1,10 +1,12 @@
 /* A read-only view of the timer's existing local history. Signed-in users
    already receive their cloud history in these same stores. Don't bootstrap
-   Firebase, fetch accounts or write a second copy for the recap. */
+   Firebase or fetch accounts for the recap. The only optional write is one
+   unique-view marker once a signed-in user's real recap has been displayed. */
 import { KV, Sessions, Solves } from './db.js';
 import { currentUser } from './sync-auth.js';
 import { computeWrapped } from './wrapped-metrics.js';
 import { openWrapped } from './wrapped-ui.js';
+import { recordWrappedView } from './wrapped-views.js';
 import { createWrappedCard, downloadWrappedCard, shareWrappedCard } from './wrapped-share.js';
 
 const WORKER_THRESHOLD = 5_000;
@@ -93,6 +95,19 @@ async function readYear(signal) {
 export async function showWrapped({ canShow, onOpen, onClose, signal }) {
   if (signal.aborted) return;
   let view, pending, refresh, dirty = false, disposed = false;
+  const viewerUid = currentUser()?.uid;
+  let reported = false;
+
+  // Called only after the renderer has shown the data, never for the invite,
+  // an empty recap, a guest, a preview, or an account change mid-read.
+  function reportView(data) {
+    if (reported || disposed || signal.aborted || !view || !viewerUid ||
+        currentUser()?.uid !== viewerUid || data.scope !== 'signed-in' ||
+        !(data.metrics?.attemptCount > 0)) return;
+    reported = true;
+    void recordWrappedView({ uid: viewerUid, year: data.metrics.year,
+      scope: data.scope, attemptCount: data.metrics.attemptCount });
+  }
   function dispose() {
     if (disposed) return;
     disposed = true;
@@ -119,7 +134,10 @@ export async function showWrapped({ canShow, onOpen, onClose, signal }) {
       const request = refresh = new AbortController();
       try {
         const next = await readYear(request.signal);
-        if (next && !request.signal.aborted) view?.update(next);
+        if (next && !request.signal.aborted && view) {
+          view.update(next);
+          reportView(next);
+        }
       } catch (err) {
         if (!request.signal.aborted) console.warn('[wrapped] Could not refresh year', err);
       } finally {
@@ -141,6 +159,7 @@ export async function showWrapped({ canShow, onOpen, onClose, signal }) {
       onShare: shareWrappedCard,
       onClose: dispose,
     });
+    reportView(initial);
     if (dirty) schedule();
   } catch (err) {
     if (disposed) return;

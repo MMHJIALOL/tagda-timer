@@ -14,10 +14,9 @@ import { t } from './i18n.js';
                  (ADMIN.md §9)
 
    The counts come from the Moderate tab's listeners (admin-mod.js), which
-   this tab starts if they are not running, plus two kinds of one-off read
-   when it opens or Refresh is pressed: the Worker's list of today's clips,
-   and each event's chat read shallow over REST, so only the message ids
-   come down. Nothing here listens to anything new but the featured days.
+   this tab starts if they are not running, plus one-off reads when it opens
+   or Refresh is pressed: the Worker's list of today's clips, each event's
+   chat read shallow over REST, and the private Wrapped viewer records.
    =========================================================== */
 
 import { el } from './util.js';
@@ -30,6 +29,7 @@ import { setOf } from './config.js';
 import { SOTD_EVENTS } from './config-table.js';
 import { FIREBASE_CONFIG } from './raceapp.js';
 import { EMULATED } from './sync-auth.js';
+import { getWrappedViewCount, WRAPPED_YEAR } from './wrapped-views.js';
 
 const DAY_MS = 86_400_000;
 const IST_MS = 19_800_000;
@@ -51,6 +51,7 @@ export function createLive(ctx) {
     usage: null, usageErr: null, usageAt: 0, usageBusy: false,
     presence: undefined, stored: null, storedBusy: false,
     chats: null, chatsAt: 0, chatsBusy: false,
+    wrapped: { count: null, attempted: false, busy: false, error: false },
     scrambles: new Map(),      // dayKey -> { event: scramble | null } once read
   };
   const sdk = () => S.sdk;
@@ -111,7 +112,8 @@ export function createLive(ctx) {
   function stop() {
     for (const off of L.unsubs.splice(0)) off();
     Object.assign(L, { started: false, featured: {}, featuredRefused: false, usage: null, usageErr: null, usageAt: 0,
-      chats: null, chatsAt: 0, scrambles: new Map(), presence: undefined, stored: null });
+      chats: null, chatsAt: 0, scrambles: new Map(), presence: undefined, stored: null,
+      wrapped: { count: null, attempted: false, busy: false, error: false } });
   }
 
   /** The Worker's look at today's clips (/replay/usage, admins only). */
@@ -151,9 +153,26 @@ export function createLive(ctx) {
     ctx.scheduleRender();
   }
 
+  async function loadWrapped(force = false) {
+    const state = L.wrapped;
+    if (state.busy || (!force && state.attempted)) return;
+    state.busy = state.attempted = true;
+    try {
+      state.count = await getWrappedViewCount(sdk());
+      state.error = false;
+    } catch {
+      state.error = true;
+    } finally {
+      state.busy = false;
+      // Never repaint an admin's count after that account has signed out.
+      if (state === L.wrapped) ctx.scheduleRender();
+    }
+  }
+
   function refresh() {
     loadUsage(true);
     loadChats(true);
+    loadWrapped(true);
     ctx.moderation.refreshRooms();
     ctx.rooms.loadRelay(true);
   }
@@ -215,10 +234,22 @@ export function createLive(ctx) {
     ctx.moderation.start();
     loadUsage();
     loadChats();
+    loadWrapped();
     const m = ctx.moderation.snapshot();
     const now = serverNow();
     const day = today();
     const events = sotdEvents();
+
+    // Read once on opening, again only on Refresh. A missing collection is a
+    // genuine zero; an unavailable read must never be displayed as zero.
+    const w = L.wrapped;
+    const wrapped = block(t('Wrapped {year}', { year: WRAPPED_YEAR }),
+      el('div', { class: 'ac-stats' },
+        stat(w.count === null ? '—' : w.count.toLocaleString(), t('unique viewers'), t('Signed-in accounts, all time'))),
+      w.error ? el('p', { class: 'ac-err', text: w.count === null
+        ? 'Wrapped count unavailable. Refresh to try again.'
+        : 'Showing the last count. Refresh to try again.' })
+        : w.count === null ? el('p', { class: 'ac-note ac-small', text: 'Loading…' }) : null);
 
     // Scramble of the Day: times on each board.
     const per = events.map(e => [e, Object.keys(m.results?.[e] || {}).length]);
@@ -327,7 +358,7 @@ export function createLive(ctx) {
         el('h1', { class: 'ac-h1', text: 'Today' }),
         el('button', { class: 'ac-btn small', type: 'button', text: 'Refresh', onclick: refresh })),
       raw('p', { class: 'ac-sub' }, t('{day} · resets in {left} (00:00 IST)', { day: dayIdFromServerMs(now), left: formatCountdown(left) })),
-      switchesBlock(), ctx.health.todayBlock(), sotd, replays, costs, chat, race, ctx.rooms.seatBlock(), ctx.rooms.relayBlock(), people, scheduled, blind,
+      wrapped, switchesBlock(), ctx.health.todayBlock(), sotd, replays, costs, chat, race, ctx.rooms.seatBlock(), ctx.rooms.relayBlock(), people, scheduled, blind,
     ];
   }
 

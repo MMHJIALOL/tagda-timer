@@ -42,7 +42,7 @@ const PRECACHE = ['/', '/index.html',
 // These exact URLs cover the deferred modules and guest auth's local imports.
 const WRAPPED_MIN_VERSION = 212;
 const WRAPPED_MODULES = [
-  '/js/wrapped.js', '/js/wrapped-ui.js', '/js/wrapped-metrics.js', '/js/wrapped-share.js',
+  '/js/wrapped.js', '/js/wrapped-views.js', '/js/wrapped-ui.js', '/js/wrapped-metrics.js', '/js/wrapped-share.js',
   '/js/wrapped-worker.js', '/js/wrapped-cube.js', '/js/wrapped-music.js', '/assets/logo-512.png', '/assets/logo-96.png',
   '/js/sync-auth.js', '/js/raceapp.js', '/js/dayid.js',
 ];
