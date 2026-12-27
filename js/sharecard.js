@@ -306,6 +306,17 @@ function paintSong(ctx, y, song, cover) {
   ctx.restore();
 }
 
+/** The scrambled puzzle for events that are not cubes, or null when it cannot be drawn. */
+async function puzzlePicture(puzzle, scramble) {
+  if (!scramble || puzzle === '8puzzle') return null;   // not a twisty puzzle
+  try {
+    return await (await import('./puzzle-net.js')).puzzleImage(puzzle, scramble);
+  } catch (err) {
+    console.warn('[card] no picture for', puzzle, err);   // a card without one still shares
+    return null;
+  }
+}
+
 export async function drawSolveCard(solve, { index = null, song = null } = {}) {
   await fontsReady();
   const c = themeColors();
@@ -350,12 +361,21 @@ export async function drawSolveCard(solve, { index = null, song = null } = {}) {
     })), { rowH, tagW: 110 });
   } else {
     const n = cubeSizeFor(solve.event);
-    const maxLines = n ? 3 : song && solve.comment ? 7 : 9;
+    const picture = n ? null : await puzzlePicture(ev.puzzle, solve.scramble);
+    const maxLines = n || (picture && song) ? 3 : picture ? 6 : song && solve.comment ? 7 : 9;
     y = paintScramble(ctx, c, y + 46, (solve.scramble || '—').replace(/\n/g, ' '), { maxLines });
-    if (n) {
+    if (n || picture) {
       const top = y + 44;
-      const netH = song ? Math.min(260, songY - top - (solve.comment ? 118 : 30)) : 300;
-      drawNet(ctx, faceletsFor(solve.scramble, n), n, 74, top, W - 148, netH);
+      // Square-1 is drawn as a column, so it gets more of the empty height.
+      const tall = picture && picture.height > picture.width;
+      const netH = song ? Math.min(260, songY - top - (solve.comment ? 118 : 30))
+        : n ? 300 : Math.min(tall ? 400 : 300, H - 160 - top - (solve.comment ? 100 : 0));
+      if (n) drawNet(ctx, faceletsFor(solve.scramble, n), n, 74, top, W - 148, netH);
+      else {
+        const k = Math.min((W - 148) / picture.width, netH / picture.height);
+        const w = picture.width * k, h = picture.height * k;
+        ctx.drawImage(picture, (W - w) / 2, top + (netH - h) / 2, w, h);
+      }
       y = top + netH;
     }
   }
