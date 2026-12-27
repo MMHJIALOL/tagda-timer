@@ -6970,9 +6970,12 @@ function wireChrome() {
   // waiting for the window to be closed.
   window.addEventListener('sotd-done', syncSotdChip);
   $('#btn-about').addEventListener('click', () => openPanel('About', 'buildAbout', undefined, app));
-  $('#btn-wrapped-times')?.addEventListener('click', e => app.openWrapped(e.currentTarget));
+  const wrappedBtn = $('#btn-wrapped-top');
+  wrappedBtn?.addEventListener('click', e => app.openWrapped(e.currentTarget));
+  // The 2026 recap leaves the bar after January. Stats, More and the palette keep it.
+  if (Date.now() >= Date.UTC(2027, 1, 1)) wrappedBtn?.remove();
   // Fetch the recap while the pointer is on its way, so it opens with the music.
-  for (const type of ['pointerenter', 'focus']) $('#btn-wrapped-times')?.addEventListener(type, () => {
+  for (const type of ['pointerenter', 'focus']) wrappedBtn?.addEventListener(type, () => {
     if (!timerIdle()) return;
     import('./wrapped.js').catch(() => {});
     loadWidgetStyle('wrapped').catch(() => {});

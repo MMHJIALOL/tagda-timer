@@ -137,6 +137,22 @@
 }
 .sotd-box.done .sotd-label { display: none; }
 .sotd-box.done::after { content: none; }
+/* Tagda Wrapped, beside SOTD: the same labelled pill in the recap's own colours. */
+.wrapped-box {
+  width: auto; padding: 0 12px 0 9px; display: flex; align-items: center; gap: 7px;
+  color: #f4f1ea; background: #a9474c; border-color: #cf7378;
+}
+.wrapped-box:hover { color: #fff; background: #ba5358; border-color: #e59096; }
+.wrapped-box svg { width: 18px; height: 18px; flex: none; }
+.wrapped-label { font-size: .74rem; font-weight: 700; white-space: nowrap; }
+/* One-row bar on a small laptop: the session menus need the width more. */
+@media (min-width: 1221px) and (max-width: 1350px) {
+  .wrapped-box { padding: 0 9px; }
+  .wrapped-label { display: none; }
+}
+@media (min-width: 1221px) and (max-width: 1265px) {
+  .topbar-right:has(> .wrapped-box) { gap: 1px; }
+}
 .account-username {
   font-size: .78rem; font-weight: 550; color: var(--text-dim);
   max-width: 110px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
@@ -1235,7 +1251,7 @@ body:has(#timer-display.state-running) #goal-line { opacity: 0; }
   /* SOTD already carries a visible label span, and its ::after is the shine
      sweep -- it wants neither a second name nor a stray gold block in a list. */
   .topbar-right.open .sotd-box { overflow: visible; }
-  .topbar-right.open .sotd-box::after { content: none; }
+  .topbar-right.open .sotd-box::after, .topbar-right.open .wrapped-box::after { content: none; }
   .topbar-right.open .icon-btn:hover { background: color-mix(in srgb, var(--text) 8%, transparent); }
   #btn-menu.on { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 34%, transparent); }
 }
@@ -1906,7 +1922,8 @@ body:has(#timer-display.state-running) #goal-line { opacity: 0; }
    camera stays in the bar, beside the menu button. */
 @media (max-width: 860px) {
   .topbar-right:not(.open) { display: flex; margin-left: auto; gap: 0; }
-  .topbar-right:not(.open) > :not(#btn-camera) { display: none; }
+  .topbar-right:not(.open) > :not(#btn-camera):not(#btn-wrapped-top) { display: none; }
+  .topbar-right:not(.open) #btn-camera { order: 1; margin-left: 6px; }
   #topbar:has(.topbar-right:not(.open)) #btn-menu { order: 2; margin-left: 6px; }
   .topbar-right.open #btn-camera .rec-dot { position: static; }
 }

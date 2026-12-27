@@ -38,17 +38,17 @@
      import hint in Settings over a main.js that has never heard of CubeDesk.
      vercel.json also serves /css/ as `max-age=31536000, immutable`, so a
      stylesheet there will not even be asked about for a year without it. -->
-<link rel="modulepreload" href="js/main.js?v=212">
-<link rel="stylesheet" href="css/fonts.css?v=212">
-<link rel="stylesheet" href="css/tokens.css?v=212">
-<link rel="stylesheet" href="css/base.css?v=212">
-<link rel="stylesheet" href="css/components.css?v=212">
-<link rel="stylesheet" href="css/interactive-layout.css?v=212">
-<link rel="stylesheet" href="css/smart-cube.css?v=212">
-<link rel="stylesheet" href="css/announce.css?v=212">
+<link rel="modulepreload" href="js/main.js?v=213">
+<link rel="stylesheet" href="css/fonts.css?v=213">
+<link rel="stylesheet" href="css/tokens.css?v=213">
+<link rel="stylesheet" href="css/base.css?v=213">
+<link rel="stylesheet" href="css/components.css?v=213">
+<link rel="stylesheet" href="css/interactive-layout.css?v=213">
+<link rel="stylesheet" href="css/smart-cube.css?v=213">
+<link rel="stylesheet" href="css/announce.css?v=213">
 <!-- Phones only: the same query as js/phone.js. A desktop or tablet never
      applies a rule from it, and does not wait on it to paint. -->
-<link rel="stylesheet" href="css/phone.css?v=212" media="(max-width: 640px)">
+<link rel="stylesheet" href="css/phone.css?v=213" media="(max-width: 640px)">
 <link rel="icon" href="assets/favicon.ico" sizes="any">
 <link rel="icon" type="image/png" sizes="32x32" href="assets/logo-32.png">
 <link rel="icon" type="image/png" sizes="192x192" href="assets/logo-192.png">
@@ -309,6 +309,12 @@
            have accepted it is just clutter. js/main.js owns that (see
            `syncSotdChip`), and does it from a local note of which day you last
            submitted, so the top bar needs no network to decide. -->
+      <!-- Tagda Wrapped: a labelled pill beside SOTD, with the recap's six faces.
+           js/main.js takes it away once the season is over. -->
+      <button class="icon-btn wrapped-box" id="btn-wrapped-top" type="button" data-wrapped-launch aria-haspopup="dialog" title="Tagda Wrapped: Your 2026 in cubing">
+        <svg viewBox="0 0 24 24" aria-hidden="true" stroke="none"><rect x="1.5" y="5" width="6" height="6" rx="1.4" fill="#ece9e2"/><rect x="9" y="5" width="6" height="6" rx="1.4" fill="#4f9a78"/><rect x="16.5" y="5" width="6" height="6" rx="1.4" fill="#cf5b61"/><rect x="1.5" y="12.5" width="6" height="6" rx="1.4" fill="#5b82c9"/><rect x="9" y="12.5" width="6" height="6" rx="1.4" fill="#e09560"/><rect x="16.5" y="12.5" width="6" height="6" rx="1.4" fill="#e8cd72"/></svg>
+        <span class="wrapped-label" data-wrapped-label>Wrapped</span>
+      </button>
       <button class="icon-btn sotd-box" id="btn-daily" title="Scramble of the Day">
         <span class="sotd-glyph">
           <svg viewBox="0 0 24 24">
@@ -471,9 +477,6 @@
         <div class="times-foot">
           <button class="ghost-btn sm" id="btn-open-history" title="All solves  (H)">
             <svg viewBox="0 0 24 24"><path d="M4 6h16M4 12h16M4 18h10"/></svg> all
-          </button>
-          <button class="ghost-btn sm" id="btn-wrapped-times" type="button" data-wrapped-launch aria-haspopup="dialog" title="Tagda Wrapped: Your 2026 in cubing">
-            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l2.25 6.75L21 12l-6.75 2.25L12 21l-2.25-6.75L3 12l6.75-2.25z"/></svg><span data-wrapped-label>Wrapped</span>
           </button>
           <button class="ghost-btn sm danger" id="btn-clear-session" title="Clear session  (Ctrl+Shift+Del)">
             <svg viewBox="0 0 24 24"><path d="M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13"/></svg> clear
@@ -942,7 +945,7 @@
 </script>
 <script type="module">
   // Import completion includes asynchronous dependencies such as the saved language.
-  if (location.protocol !== 'file:') import('./js/main.js?v=212').catch(window.__tdtBootModuleError);
+  if (location.protocol !== 'file:') import('./js/main.js?v=213').catch(window.__tdtBootModuleError);
 </script>
 <script nomodule>window.__tdtBootFail("This browser does not support JavaScript modules.");</script>
 </body>

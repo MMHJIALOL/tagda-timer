@@ -220,8 +220,8 @@ body.ph .topbar-right, body.ph .topbar-right:not(.open) {
   position: static; margin-left: auto; padding: 0; min-width: 0; max-height: none;
   background: none; border: 0; box-shadow: none; backdrop-filter: none; -webkit-backdrop-filter: none;
 }
-body.ph .topbar-right > :not(#btn-camera):not(#btn-daily) { display: none !important; }
-body.ph .topbar-right > #btn-camera, body.ph .topbar-right > #btn-daily { display: flex; }
+body.ph .topbar-right > :not(#btn-camera):not(#btn-daily):not(#btn-wrapped-top) { display: none !important; }
+body.ph #topbar .topbar-right > :is(#btn-camera, #btn-daily, #btn-wrapped-top) { display: flex; order: 0; margin: 0; }
 
 .ph-ctx {
   flex: 0 1 auto; min-width: 0;
@@ -253,6 +253,9 @@ body.ph #btn-camera.on {
 }
 body.ph #btn-camera .rec-dot { top: 6px; right: 6px; }
 
+body.ph #btn-wrapped-top { height: 38px; padding: 0 9px; border-radius: 19px; }
+body.ph #btn-wrapped-top svg { display: none; }
+body.ph .wrapped-label { font-size: 13px; font-weight: 600; }
 body.ph #btn-daily {
   height: 38px; padding: 0 13px 0 11px; gap: 6px; border-radius: 19px;
   color: var(--gold);
@@ -264,6 +267,9 @@ body.ph #btn-daily .sotd-label { display: none; }
 /* Gold as text, pulled towards the theme's own text colour so it still reads
    on a light theme. */
 .ph-daily-lbl { font-size: 13px; font-weight: 600; color: color-mix(in oklab, var(--gold) 72%, var(--text)); }
+/* While Wrapped is in the bar, Daily is its trophy alone, so the session name still fits. */
+body.ph #btn-wrapped-top ~ #btn-daily { width: 38px; padding: 0; justify-content: center; }
+body.ph #btn-wrapped-top ~ #btn-daily .ph-daily-lbl { display: none; }
 /* Done for today: the quiet outline main.js has always given it, a circle here. */
 body.ph #btn-daily.done {
   width: 38px; padding: 0; justify-content: center;
@@ -880,6 +886,11 @@ body.ph .hist-end { padding: 14px 0 8px; font-size: 12px; }
    A 360px-wide phone has 30px less across than the mockups, and one 740px tall
    about 100px less down. Every piece keeps its place; the type and the
    padding give the room back. */
+@media (max-width: 384px) {
+  body.ph #btn-wrapped-top { width: 38px; justify-content: center; }
+  body.ph #btn-wrapped-top svg { display: block; }
+  body.ph .wrapped-label { display: none; }
+}
 @media (max-width: 374px) {
   body.ph #topbar, body.ph .topbar-right { gap: 6px; }
   .ph-ctx { gap: 6px; padding: 0 10px; }
