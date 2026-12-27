@@ -42,6 +42,7 @@ import { buildVirtualCubeControls } from './vcube-controls.js';
 import { buildReplayLibrary } from './replay-library.js';
 import { searchSolves } from './solve-search.js';
 import { ACTIONS, MAX_KEYS, actionById, resolve, assign, reset, reservedWhy, keyOf, labelOf as keyLabelOf, keybindStore } from './keybinds.js';
+import { wrappedFeatured } from './wrapped-week.js';
 import { newsSection } from './news.js';
 import { feedbackSection } from './send-feedback.js';
 import { enableReplay, enableSound, requestCamera, attachPreview, onCamerasChanged, listCameras, listMics, cameraName,
@@ -1513,6 +1514,12 @@ export function buildSettings(app, searchQuery = '') {
         }), t('colours, puzzle color schemes, fonts, sizes and panels')),
       ),
 
+      group(t('Tagda Wrapped'),
+        row(t('Your 2026 in cubing'),
+          el('button', { id: 'btn-wrapped-settings', class: 'ghost-btn', type: 'button', text: t('open'), 'aria-haspopup': 'dialog',
+            'data-wrapped-launch': true, onclick: e => app.openWrapped(e.currentTarget) }),
+          t('your year across all sessions, with music'))),
+
       group(t('Data'),
         health.row,
         statsShare.row,
@@ -2019,6 +2026,13 @@ export function buildStats(app) {
       summary.classList.add('stats-average-group');
       summary.prepend(averageToggle);
       setAverageEditing(summary, editing);
+      if (wrappedFeatured()) body.append(el('button', {
+        id: 'btn-wrapped', type: 'button', class: 'btn primary', 'aria-haspopup': 'dialog', 'data-wrapped-launch': true,
+        style: { minHeight: '44px', flexShrink: 0 },
+        text: t('Tagda Wrapped \u00b7 Your 2026 in cubing'),
+        title: t('See your year across all sessions'),
+        onclick: e => app.openWrapped(e.currentTarget),
+      }));
       body.append(summary);
 
       body.append(searchCard(solves, cell, f));

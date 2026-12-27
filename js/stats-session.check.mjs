@@ -52,7 +52,7 @@ function mount({ includeVirtual = false } = {}) {
   };
   const db = { bySession: async id => all.filter(s => s.sessionId === id), createdTimes: async () => [] };
   const bindings = {
-    ...util, ...stats, ...charts, t, filterByCube, statisticsAverages, averageHeading, editAverage, averageEditToggle, setAverageEditing, Solves: db, searchSolves, eventOf,
+    ...util, ...stats, ...charts, t, filterByCube, statisticsAverages, averageHeading, editAverage, averageEditToggle, setAverageEditing, Solves: db, searchSolves, wrappedFeatured: () => true, eventOf,
     download: (name, content, type) => { downloaded = { name, content, type }; },
     solveRow: (app, s, i, gi) => util.el('div', { class: 'sd-row', 'data-id': s.id, text: `${i} #${gi + 1}` }),
     group: (title, ...kids) => util.el('div', { class: 'group' }, util.el('h3', { text: title }), ...kids),

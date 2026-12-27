@@ -13,8 +13,8 @@
        platform?: 'phone' | 'desktop', lang?: 'en' | 'es', signedInOnly?
        es?: { title, text, label }  Spanish words; what is missing stays English }
 
-   Three are built in (BUILT_IN): the two the app used to hand-write, and the
-   random 1v1 launch, so they behave with no database at all, and so they can
+   Four are built in (BUILT_IN): the two the app used to hand-write, and the
+   random 1v1 and Wrapped launches, so they behave with no database at all, and so they can
    be edited or pushed again from the admin page. A record in the database
    with the same id replaces the built-in one.
 
@@ -25,7 +25,7 @@
 export const ANN_STYLES = ['popup', 'card', 'pill'];
 export const ANN_AUDIENCES = ['everyone', 'signedIn', 'webcamOff', 'notOpened', 'newUsers', 'returningUsers', 'testers', 'admins'];
 /** What a button may open: main.js maps each to its panel (ANN_OPEN). */
-export const ANN_PANELS = ['camera', 'sotd', 'race', 'stats', 'appearance', 'settings', 'spotify', 'gear', 'about'];
+export const ANN_PANELS = ['camera', 'sotd', 'race', 'stats', 'appearance', 'settings', 'spotify', 'gear', 'about', 'wrapped'];
 /** Fewer solves than this on this device is a new user; this many or more, a returning one. */
 export const NEW_USER_SOLVES = 50;
 export const ANN_ID = /^[a-z0-9-]{1,40}$/;
@@ -65,6 +65,13 @@ export const BUILT_IN = {
     button: { label: 'Try it', action: 'panel', target: 'race' },
     // 7 Oct to 7 Nov 2026, 00:00 IST.
     style: 'card', audience: 'everyone', startAt: 1791311400000, endAt: 1793989800000, maxShows: 3, version: 2,
+  },
+  // Tagda Wrapped: a card on its button, 27 Dec 2026 (00:00 IST) to the end of January.
+  'wrapped-2026': {
+    title: 'Your Tagda Wrapped is here',
+    text: 'Your 2026 in cubing: time on the timer, your practice calendar, your events and a card to share. It plays music.',
+    button: { label: 'See my Wrapped', action: 'panel', target: 'wrapped' },
+    style: 'card', audience: 'notOpened', startAt: 1798309800000, endAt: 1801440000000, maxShows: 3, version: 1,
   },
 };
 
