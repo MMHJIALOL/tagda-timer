@@ -294,7 +294,7 @@ check('tidy merges same face', U.tidy('R R') === 'R2', U.tidy('R R'));
 /* ---------------- cube-verified algorithms ---------------- */
 section('algorithms (simulated on a real cube)');
 
-await import('./vendor/cubing/cubing/twisty.js').catch(() =>
+await import('./vendor/cubing/cubing/twisty-preview-lifecycle-v1.js').catch(() =>
   import('https://cdn.cubing.net/v0/js/cubing/twisty'));
 
 const tp = document.getElementById('tp');

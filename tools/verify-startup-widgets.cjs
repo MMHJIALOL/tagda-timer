@@ -78,7 +78,7 @@ async function earlyClick(browser, buttonId, panelSelector) {
   const cloud = gate();
   let cloudRequested = false;
   await page.route('**/js/main.js?*', async route => { await app.wait; await route.continue(); });
-  await page.route('**/cubing/twisty.js', async route => { await preview.wait; await route.continue(); });
+  await page.route('**/cubing/twisty-preview-lifecycle-v1.js', async route => { await preview.wait; await route.continue(); });
   await page.route('**/firebase-*.js*', async route => {
     cloudRequested = true;
     await cloud.wait;

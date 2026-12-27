@@ -221,7 +221,7 @@ const runs=s=>section==='all'||section===s;
      assert.equal(await probe.locator('#xp1 .xp-nocube').count(),1);
      // Another module can recover the shared custom element after an earlier
      // workbench load failed. Use the real vendored module on a fresh URL.
-     await probe.evaluate(async()=>{await import('/vendor/cubing/cubing/twisty.js?qa-recovery');});
+     await probe.evaluate(async()=>{await import('/vendor/cubing/cubing/twisty-preview-lifecycle-v1.js?qa-recovery');});
      await probe.locator('#xp1 [data-view="3d"]').click();await probe.waitForSelector('#xp1 twisty-player');
      assert.equal(await probe.locator('#xp1 .xp-nocube').count(),0);
      await probe.evaluate(async()=>{(await import('/js/xplus1.js')).closeXp1();await (await import('/js/recon.js')).openRecon({scramble:'R U'});});

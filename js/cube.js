@@ -12,7 +12,7 @@ import { hasWebGL } from './util.js';
 
 // Local copy first (works offline), CDN as backup.
 const SOURCES = [
-  new URL('../vendor/cubing/cubing/twisty.js', import.meta.url).href,
+  new URL('../vendor/cubing/cubing/twisty-preview-lifecycle-v1.js', import.meta.url).href,
   'https://cdn.cubing.net/v0/js/cubing/twisty',
 ];
 
@@ -56,6 +56,22 @@ export function previewAlg(scramble) {
   const s = scramble || '';
   const alg = /^\s*\d+\)/.test(s) ? s.replace(/^\s*\d+\)\s*/gm, '').split('\n')[0] : s;
   return alg.replace(/\s+/g, ' ').trim();
+}
+
+// The vendor keeps independent WebGL renderers for its first two vantages.
+// Retire them whenever a preview is replaced, not just when it is hidden.
+// Later vantages share a renderer with other players; never destroy that one.
+function retirePlayer(player) {
+  player.pause?.();
+  player.experimentalCurrentVantages?.().then(async (vantages) => {
+    for (const vantage of vantages) {
+      vantage.disconnect?.();
+      if (vantage.rendererIsShared) continue;
+      const renderer = await vantage.renderer();
+      renderer.dispose();
+      renderer.forceContextLoss();
+    }
+  }).catch(() => {});
 }
 
 export class CubeView {
@@ -120,16 +136,9 @@ export class CubeView {
     this.player = null;
     this.ready = false;
     this.applied = null;
+    retirePlayer(p);
     p.remove();
     this.host.querySelector(':scope > .slide-board')?.remove();
-    p.experimentalCurrentVantages?.().then(async (vantages) => {
-      for (const v of vantages) {
-        if (v.rendererIsShared) continue;
-        const r = await v.renderer();
-        r.dispose();
-        r.forceContextLoss();
-      }
-    }).catch(() => {});
   }
 
   showFallback(message) {
@@ -172,10 +181,11 @@ export class CubeView {
       next.setAttribute('alg', '');
       this.player = next;
       this.setView(view);
+      retirePlayer(previous);
       previous.replaceWith(next);
       this.applied = null;               // force the next set() through
     }
-    this.setView(view);
+    else this.setView(view);
   }
 
   /** Only 3x3 has a last-layer view; cubes, FTO, megaminx, pyraminx, skewb,
@@ -296,6 +306,7 @@ export class CubeView {
     if (!old) return;
     const replacement = document.createElement('twisty-player');
     for (const attr of old.attributes) replacement.setAttribute(attr.name, attr.value);
+    retirePlayer(old);
     old.replaceWith(replacement);
     this.player = replacement;
     this.setView(this.visualization);
@@ -305,8 +316,7 @@ export class CubeView {
 
   dispose() {
     this.unsubscribeColors?.();
-    this.player?.remove();
-    this.player = null;
+    this.release();
   }
 
   setHints(on) {

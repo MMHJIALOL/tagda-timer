@@ -4,11 +4,11 @@ import { t } from './i18n.js';
 
    Official WCA scrambles come from cubing.js, which wraps the same
    random-state solvers TNoodle (the WCA's own scrambler) uses.
-   Generation is async and slow on first run, so we keep a warm queue
-   and hand out pre-made scrambles — the user never waits.
+   Generation is async and slow on first run, so we keep a small active queue
+   and reuse unused scrambles when returning to an event.
    =========================================================== */
 
-import { EVENTS, EVENT_ORDER, MODES } from './events.js';
+import { EVENTS, MODES } from './events.js';
 import { PLL, OLL, OLL_EO, OCLL, PLL_CP, PLL_EP, CROSS_SAFE_TRIGGERS, U_MOVES, POOLS, faceOf } from './algs.js';
 import { F2L } from './f2l.js';
 import { OLL_222, PBL_222, CLL_222, EG1_222, EG2_222 } from './algs2.js';
@@ -43,7 +43,7 @@ let sq1Seq = 0;
 const SQ1_SILENT_MS = 10000;
 /* Its ~11 MB of tables are let go after this long with nothing asked of it.
    Long, because a cold start is the slow part, and the queue's stash already
-   holds one square-1 made while warming (WARM below), so the first scramble
+   can hold an unused square-1, so the first scramble
    after a switch back is instant while a fresh worker builds behind it. */
 const SQ1_IDLE_MS = 5 * 60000;
 let sq1Idle = 0;
@@ -551,13 +551,6 @@ async function one(gen, eventId) {
 /* ---------------------------------------------------------
    Queue — always keeps N scrambles ready for the active mode
    --------------------------------------------------------- */
-const WARM_QUICK = ['pyram', 'skewb', '222', 'sq1', 'clock'];
-/* Every event, for the timer's own queue: one scramble each, so picking any of
-   them hands one out at once. 4x4 first -- its random-state solver is the
-   slowest to start (~5 s on a cold page, more in Firefox) and it is the event
-   people most often switch to. A relay has no fixed puzzle list to warm. */
-export const WARM_ALL = [...new Set(['444', ...EVENT_ORDER])].filter(id => EVENTS[id] && !EVENTS[id].relay);
-
 /* Kept across reloads the way csTimer keeps its next scramble: unused ready
    scrambles go to localStorage and come back as the stash, so even the first
    pick after opening the site is instant. Only modes whose scramble depends on
@@ -577,22 +570,24 @@ function keepable(key, s) {
 export class ScrambleQueue {
   /**
    * @param {number} depth  scrambles kept ready for the active event
-   * @param {{ persist?: string, warm?: string[] }} [o]
+   * @param {{ persist?: string, generateScramble?: Function }} [o]
    *   persist: localStorage key to keep ready scrambles under across reloads.
-   *   warm: events to make one scramble for in the background.
+   *   generateScramble: injectable generator for deterministic tests.
    */
-  constructor(depth = 3, { persist = '', warm = WARM_QUICK } = {}) {
+  constructor(depth = 3, { persist = '', generateScramble = generate } = {}) {
     this.depth = depth;
     this.key = '';
     this.items = [];
     this.filling = false;
     this.opts = {};
     this.waiters = [];
-    this.warmList = warm;
+    this.generateScramble = generateScramble;
+    this.run = null;
+    this.contextVersion = 0;
     this.persist = persist;
     this._saveTimer = 0;
     /* Scrambles already made for contexts that are not active: the rest of a
-       queue you switched away from, and the one-each warm-up below. Switching
+       queue you switched away from. Switching
        back to an event hands them straight out instead of starting cold. */
     this.stash = new Map();
     this._load();
@@ -660,96 +655,70 @@ export class ScrambleQueue {
     this.items = this.stash.get(key) || [];
     this.stash.delete(key);
     this._save();
-    this._release();          // let anyone mid-wait fall through to a fresh one
+    this.contextVersion++;
+    this._release(new Error('Scramble context changed'));
     this.fill();
   }
 
   async fill() {
-    if (this.filling) return;
+    if (this.run || !this.key || this.items.length >= this.depth) return;
+    const run = this.run = {};
     this.filling = true;
-    const key = this.key;
+    const { key, eventId, modeId, opts } = this;
     try {
-      while (this.items.length < this.depth && key === this.key) {
-        const s = await generate(this.eventId, this.modeId, this.opts);
-        // Context changed mid-flight: keep it for when that context comes back.
-        if (key !== this.key) { this.stash.get(key)?.push(s); this._save(); break; }
+      while (this.run === run && key === this.key && this.items.length < this.depth) {
+        const s = await this.generateScramble(eventId, modeId, opts);
+        if (this.run !== run) return; // an explicit restart superseded this fill
+        if (key !== this.key) {
+          const stash = this.stash.get(key);
+          if (stash && stash.length < this.depth) stash.push(s);
+          this._save();
+          break;
+        }
         this.items.push(s);
         this._save();
         this._release();
       }
-      if (key === this.key) await this.warm(key);
+    } catch (error) {
+      if (this.run === run && key === this.key) this._release(error);
     } finally {
-      this.filling = false;
-      this._release();
-    }
-    /* The context switched while that fill was in flight. setContext's own
-       fill() returned straight away because this one still held the flag, so
-       nothing has started on the new event -- and next() is parked waiting
-       for it. Start it now, or the new event never gets a scramble at all. */
-    if (key !== this.key) this.fill();
-  }
-
-  /**
-   * After filling the active queue, make one scramble for each event in
-   * the warm list that has none waiting. cubing.js builds each puzzle's solver
-   * the first time it is asked -- seconds for 4x4, more in Firefox, and behind
-   * whatever the worker is already doing -- which is what made switching sit on
-   * "generating scramble…". Paid here, while you are solving, it is gone by
-   * the time you switch. With `persist` the made ones outlive the page, so
-   * after the first visit this only replaces what was used.
-   */
-  async warm(active) {
-    for (const id of this.warmList) {
-      if (this.key !== active) return;          // switched: that event goes first
-      const key = ScrambleQueue.keyOf(id, 'wca', this.opts);
-      if (this.stash.get(key)?.length || key === this.key) continue;
-      const s = await generate(id, 'wca', this.opts);
-      if (key === this.key) { this.items.push(s); this._save(); this._release(); return; }
-      this.stash.set(key, [...(this.stash.get(key) || []), s]);
-      this._save();
-      if (!this.items.length) return;           // the active queue comes first
+      if (this.run === run) {
+        this.run = null;
+        this.filling = false;
+        // Finish the in-flight job first, then prioritize the latest context.
+        if (key !== this.key) this.fill();
+      }
     }
   }
 
-  /**
-   * Give up on a fill that never came back. A generation that hangs (a worker
-   * the browser killed or that stopped answering) held `filling` forever, so
-   * every later next() queued behind it and the scramble said "generating…"
-   * until a reload. The hung promise is simply abandoned: if it ever does
-   * resolve, its scramble lands in the queue like any other.
-   * ponytail: cubing.js keeps its worker private, so only our own square-1
-   * worker is replaced; a dead cubing.js worker still needs the reload.
-   */
+  /** Only restart after a genuine timeout; obsolete fills cannot write results. */
   restart() {
     restartSq1();
+    this.contextVersion++;
+    this._release(new Error('Scramble queue restarted'));
+    this.run = null;
     this.filling = false;
     this.fill();
   }
 
-  /** Wake anyone waiting on next() as soon as there is something to hand out. */
-  _release() {
-    if (!this.items.length || !this.waiters.length) return;
-    const w = this.waiters;
+  _release(error) {
+    if (!error && !this.items.length) return;
+    const waiters = this.waiters;
     this.waiters = [];
-    for (const resolve of w) resolve();
+    for (const { resolve, reject } of waiters) error ? reject(error) : resolve();
   }
 
-  /**
-   * Take the next scramble.
-   * If the queue is still warming, wait for the in-flight fill rather than
-   * kicking off a second generation of the same thing — on the very first
-   * scramble that doubled the solver's start-up cost for no benefit.
-   */
+  /** Wait for the active fill instead of starting parallel solver requests. */
   async next() {
-    if (!this.items.length) {
-      if (!this.filling) this.fill();
-      if (!this.items.length) await new Promise(r => this.waiters.push(r));
-      // The fill can end empty (generation threw). Make one ourselves rather
-      // than handing back undefined. A context switch while waiting is fine:
-      // items and eventId are both the new context's by now.
-      if (!this.items.length) {
-        return generate(this.eventId, this.modeId, this.opts);
-      }
+    const version = this.contextVersion;
+    while (!this.items.length) {
+      // Register before starting: even a synchronous generator failure must
+      // settle this waiter rather than leave it parked until a timeout.
+      await new Promise((resolve, reject) => {
+        this.waiters.push({ resolve, reject });
+        this.fill();
+      });
+      if (version !== this.contextVersion) throw new Error('Scramble context changed');
     }
     const s = this.items.shift();
     this._save();

@@ -49,7 +49,7 @@ import { createCubePlayback } from './cube-playback.js';
    reconstruction workbench load it: local mirror first so it works offline,
    CDN as the backup. */
 const TWISTY_SOURCES = [
-  new URL('../vendor/cubing/cubing/twisty.js', import.meta.url).href,
+  new URL('../vendor/cubing/cubing/twisty-preview-lifecycle-v1.js', import.meta.url).href,
   'https://cdn.cubing.net/v0/js/cubing/twisty',
 ];
 let twistyLoaded = null;
