@@ -2,28 +2,32 @@
    Chapters are manual so the cuber can read, switch events and inspect the
    exact poster before choosing to export it. Each one is a face of a solved
    cube, and moving on turns the cube to the next face (wrapped-cube.js). */
-import { el, fmtResult } from './util.js';
-import { EVENTS, MODES } from './events.js';
-import { describeWrappedCard } from './wrapped-share.js';
+import { el, fmt } from './util.js';
+import { eventName, describeWrappedCard } from './wrapped-share.js';
 import { FACES, blend, createCube, confetti } from './wrapped-cube.js';
 import { createMusic } from './wrapped-music.js';
 
 // Consecutive chapters sit on neighbouring faces, so each step is one turn. That
 // still holds when a year has no timed solves or too few to compare.
-const FACE_OF = { empty:'white', cover:'white', time:'green', rhythm:'red', records:'blue', progress:'orange', card:'yellow' };
+const FACE_OF = { empty:'white', cover:'white', time:'green', calendar:'red', events:'blue', progress:'orange', card:'yellow' };
+const MONTHS = 'January February March April May June July August September October November December'.split(' ');
 
 const number = n => n.toLocaleString('en-US');
-const count = (n, singular, plural = singular + 's') => number(n) + ' ' + (n === 1 ? singular : plural);
-const label = id => (EVENTS[id]?.short || id || 'Other').replace(/(\d)x(\d)/g, '$1×$2');
-const day = iso => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', {
-  month: 'short', day: 'numeric', timeZone: 'UTC'
+const plural = (n, word) => word + (n === 1 ? '' : word.endsWith('sh') ? 'es' : 's');
+const count = (n, word) => number(n) + ' ' + plural(n, word);
+const pad = n => String(n).padStart(2, '0');
+const day = (iso, month = 'short') => new Date(iso + 'T12:00:00Z').toLocaleDateString('en-GB', {
+  month, day: 'numeric', timeZone: 'UTC'
 });
 const div = (name, ...kids) => el('div', { class: 'tdw-' + name }, ...kids);
 const text = (...kids) => el('p', { class: 'tdw-copy' }, ...kids);
 const kicker = s => el('p', { class: 'tdw-kicker' }, s);
 const title = (...kids) => el('h2', { class: 'tdw-title' }, ...kids);
-const spreadTitle = (line, ink) => title(line + ' ', el('br'), el('em', {}, ink));
-const large = s => el('strong', { class: 'tdw-figure', 'data-long': s.length > 7 }, s);
+const hot = s => el('em', {}, s);
+const stats = (...items) => div('stats', items.map(([value, name]) =>
+  div('stat', el('strong', {}, value), ' ', el('span', {}, name))));
+const row = (name, value) => div('row', el('span', {}, name), el('strong', {}, value));
+const bar = share => div('bar', el('span', { style:{ width:100 * share + '%' } }));
 const button = (cls, name, fn, ...kids) => el('button', {
   class: 'tdw-btn tdw-' + cls, type: 'button', 'aria-label': name, onclick: fn
 }, ...kids);
@@ -36,150 +40,147 @@ const icon = name => el('span', { 'aria-hidden': true, html:
   `<svg width="20" height="20" viewBox="0 0 24 24" stroke="currentColor" fill="none" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="${icons[name]}"/></svg>`
 });
 
-function duration(ms) {
-  if (ms < 60000) return fmtResult(ms) + 's';
-  const minutes = Math.floor(ms / 60000);
-  if (minutes < 60) return minutes + 'm ' + Math.floor(ms / 1000 % 60) + 's';
-  return number(Math.floor(minutes / 60)) + 'h ' + minutes % 60 + 'm';
-}
-
 function cube() {
   return div('art', el('img', { src:new URL('../assets/logo-512.png', import.meta.url).href, alt:'', width:512, height:512 }));
 }
 
-function panelHead(left, right) {
-  return div('panel-head', el('span', {}, left), el('span', {}, right));
+const clock = ms => [ms / 3600000, ms / 60000 % 60, ms / 1000 % 60].map(n => pad(Math.floor(n))).join(':');
+
+// The two largest units: ['84 hours', '49 minutes'].
+function inWords(ms) {
+  const seconds = Math.floor(ms / 1000), minutes = Math.floor(seconds / 60), hours = Math.floor(minutes / 60);
+  if (hours) return [count(hours, 'hour'), minutes % 60 && count(minutes % 60, 'minute')].filter(Boolean);
+  if (minutes) return [count(minutes, 'minute'), seconds % 60 && count(seconds % 60, 'second')].filter(Boolean);
+  return [seconds ? count(seconds, 'second') : 'Under a second'];
 }
 
-function panelFoot(left, right) {
-  return div('panel-foot', el('span', {}, left), el('span', {}, right));
+function time(m) {
+  const [most, rest] = inWords(m.activeMs);
+  const perDay = m.activeMs / m.activeDays;
+  const halves = Math.floor(m.activeMs / 43200000), whole = Math.floor(halves / 2);
+  const scale = whole ? 'That’s more than ' + (halves % 2 ? whole + ' and a half days' : whole === 1 ? 'a full day' : whole + ' days') + ' of recorded solving time.'
+    : m.activeDays > 1 ? 'That’s about ' + inWords(perDay < 60000 ? perDay : Math.round(perDay / 60000) * 60000).join(' and ') + ' on each day you practised.' : '';
+  return [div('story', kicker('Time on the timer'), title(hot(most), ' ', el('br'), rest ? 'and ' + rest : 'on the clock'),
+    text(scale, m.inspectionMs >= 1000 && ' Inspection adds another ' + inWords(m.inspectionMs).join(' and ') + '.')),
+  div('panel', el('span', {}, 'Solving time'), div('timer', clock(m.activeMs)),
+    m.inspectionMs >= 1000 && [bar(m.activeMs / (m.activeMs + m.inspectionMs)),
+      row('Recorded inspection', clock(m.inspectionMs)), row('Combined time', clock(m.activeMs + m.inspectionMs))])];
 }
 
-function dial(m) {
-  return div('dial', panelHead('Timing sheet', 'Measured'),
-    div('clock', kicker('Recorded solving time'), large(duration(m.activeMs)),
-      el('div', { class:'tdw-ruler', 'aria-hidden':true })),
-    panelFoot('TAGDA / ' + m.year, 'Timer history'));
-}
-
-function months(m) {
-  const values = m.attemptsByMonth;
-  const maximum = Math.max(...values, 1);
-  const names = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
-  const summary = i => names[i] + ' · ' + count(values[i], 'attempt');
-  const peak = values.indexOf(maximum);
-  const detail = kicker('Peak: ' + summary(peak));
-  const chart = div('months', panelHead('Monthly log', 'Jan–Dec'), div('columns', values.map((n,i) =>
-    el('div', { class:'tdw-month', 'data-peak': n === maximum,
-      onpointerenter: () => { detail.textContent = summary(i); } },
-      el('span', { class:'tdw-bar', style:{ height: n ? Math.max(3, n / maximum * 100) + '%' : '0' }}),
-      el('span', { class:'tdw-letter', 'aria-hidden':true }, names[i]),
-      el('span', { class:'tdw-sr' }, names[i] + ': ' + count(n,'attempt'))
-    ))));
-  chart.append(div('panel-foot', detail));
-  chart.addEventListener('pointerleave', e => {
-    if (e.pointerType === 'mouse') detail.textContent = 'Peak: ' + summary(peak);
-  });
-  return chart;
-}
-
-function records(m) {
-  const select = el('select', { class:'tdw-event', 'aria-label':'Choose event' },
-    m.events.map(e => el('option', { value:e.event }, label(e.event))));
-  select.value = m.favoriteEvent;
-  const sheet = div('record-sheet');
-  const stats = div('results');
-  sheet.append(panelHead('Best results', String(m.year)), stats);
-  stats.setAttribute('aria-live', 'polite');
-  function showEvent() {
-    const e = m.events[select.selectedIndex] || m.events[0];
-    const single = e.bestSingle;
-    const score = result => fmtResult(result.value, result.unit === 'moves') +
-      (result.unit === 'moves' ? ' moves' : result.value < 60000 ? 's' : '');
-    const average = (n, result) => div('average', kicker('Best Ao' + n),
-      el('b', {}, result ? score(result) : '–'));
-    const sub = e.event === m.favoriteEvent ? ' · Most attempts' : '';
-    const recordDate = single && Number.isFinite(single.createdAt) && new Date(single.createdAt).toLocaleDateString('en-GB', {
-      month:'short', day:'numeric', timeZone:m.timeZone
+function calendar(m) {
+  const busiest = m.busiestDay.count, top = m.attemptsByMonth.indexOf(Math.max(...m.attemptsByMonth));
+  let k = 0;
+  const months = MONTHS.map((name, i) => {
+    const offset = (new Date(Date.UTC(m.year, i, 1)).getUTCDay() + 6) % 7; // weeks start on Monday
+    const cells = Array.from({ length:new Date(Date.UTC(m.year, i + 1, 0)).getUTCDate() }, (_, j) => {
+      const n = m.days[m.year + '-' + pad(i + 1) + '-' + pad(j + 1)] || 0;
+      return el('i', { title:j + 1 + ' ' + name + ' · ' + count(n, 'attempt'), style:'--k:' + k++ + (j ? '' : ';grid-column:' + (offset + 1)) +
+        ';background:' + (n ? blend('#1c1c1f', FACES.red.glow, .24 + .76 * Math.sqrt(n / busiest)) : '#2a2a2e') });
     });
-    stats.replaceChildren(kicker(label(e.event) + ' / ' + count(e.attemptCount,'attempt') + sub),
-      ...(single ? [large(score(single)), text(m.year + ' best single' + (recordDate ? ' · ' + recordDate : '')),
-        ...(e.bestAo5 || e.bestAo12 ? [div('averages', average(5,e.bestAo5), average(12,e.bestAo12))] : [])]
-        : [text('No comparable single for this event yet.')]));
-  }
-  select.addEventListener('change', showEvent);
-  showEvent();
-  return [div('story', kicker('Event highlights'), spreadTitle('The times', 'worth keeping.'),
-    m.events.length > 1 ? select : kicker(label(m.events[0].event))), sheet];
+    return div('month', el('small', {}, name.slice(0, 3) + ' · ' + number(m.attemptsByMonth[i])), div('days', cells));
+  });
+  const chart = div('panel', div('year', months));
+  chart.setAttribute('role', 'img');
+  chart.setAttribute('aria-label', 'Attempts each month. ' + MONTHS.map((name, i) => name + ': ' + number(m.attemptsByMonth[i])).join(', '));
+  return [div('story', kicker('Practice calendar'), m.longestStreak > 1
+    ? title(hot(count(m.longestStreak, 'day')), ' ', el('br'), 'in a row')
+    : title(hot(count(m.activeDays, 'day')), ' ', el('br'), 'at the timer'),
+  text('Your busiest day was ' + day(m.busiestDay.day, 'long') + ' with ' + count(busiest, 'attempt') + '. ' +
+    MONTHS[top] + ' was your busiest month.'),
+  stats([number(m.activeDays), plural(m.activeDays, 'Active day')],
+    [number(m.attemptsByMonth[top]), MONTHS[top] + ' ' + plural(m.attemptsByMonth[top], 'attempt')])), chart];
 }
 
-function comparison(p) {
-  const speed = Math.abs(p.percentFaster);
-  const delta = speed && speed < .1 ? '<0.1' : Number(speed.toFixed(1)).toString();
-  const headline = p.direction === 'same' ? 'Neck and neck.' :
-    delta + '% ' + (p.direction === 'faster' ? 'less time.' : 'more time.');
-  // Use one scale and one unit even when only one median exceeds a minute.
-  const longest = Math.max(p.earlyMedianMs, p.lateMedianMs);
-  const sample = (name, ms) => {
-    const value = large((Math.floor(ms / 10) / 100).toFixed(2));
-    value.append(el('span', { class:'tdw-seconds' }, 's'));
-    return div('window', kicker(name + ' ' + p.sampleSize), value,
-      div('scale', el('span', { style:{width:ms / longest * 100 + '%'} })));
-  };
-  return [div('story', kicker(label(p.event) + ' · ' + (MODES[p.mode]?.name || 'Timed solves')),
-    spreadTitle('You vs.', 'you.'), div('change', headline),
-    text('Your median solve time in seconds. Shorter bars mean quicker solves.')),
-    div('versus', panelHead('Median times', label(p.event)), div('split-body',
-      sample('First', p.earlyMedianMs), sample('Latest', p.lateMedianMs)))];
+function events(m) {
+  const [first, ...others] = m.events, name = eventName(first.event), rest = m.attemptCount - first.attemptCount;
+  // Rounded down, so a year with other events in it never claims 100%.
+  const share = Math.floor(1000 * first.attemptCount / m.attemptCount) / 10;
+  const named = others.slice(0, others.length > 3 ? 2 : 3).map(e => eventName(e.event));
+  if (others.length > named.length) named.push(others.length - named.length + ' more events');
+  const list = named.length > 1 ? named.slice(0, -1).join(', ') + ' and ' + named.at(-1) : named[0];
+  const shown = m.events.slice(0, m.events.length > 5 ? 4 : 5);
+  const lines = shown.map(e => [eventName(e.event), e.attemptCount]);
+  if (m.events.length > shown.length) lines.push(['Other events', m.events.slice(shown.length).reduce((n, e) => n + e.attemptCount, 0)]);
+  return [div('story', kicker('Your events'), others.length
+    ? title(hot(share + '%'), ' of your attempts were ' + name) : title(hot('Every'), ' attempt was ' + name),
+  others.length > 0 && text('You also picked up ' + list + '. ' + (others.length > 1
+    ? 'Together they accounted for ' : 'That accounted for ') + count(rest, 'attempt') + '.'),
+  stats([number(m.attemptCount), plural(m.attemptCount, 'Attempt')], [number(m.finishedCount), plural(m.finishedCount, 'Finish')],
+    [number(m.dnfCount), plural(m.dnfCount, 'DNF')])),
+  div('panel', lines.flatMap(([label, n]) => [row(label, number(n)), bar(n / m.attemptCount)]), el('small', {}, 'Share of all attempts'))];
 }
 
-function chapters(m, scope, card) {
-  const source = scope === 'demo' ? 'Sample data' : scope === 'guest' ? 'This browser' : 'Available history';
+const seconds = ms => fmt(ms) + (ms < 60000 ? 's' : '');
+
+function lineChart(points) {
+  const values = points.map(p => p.medianMs), low = Math.min(...values), high = Math.max(...values);
+  const range = high - low || 1000, step = [100, 200, 500, 1000, 2000, 5000, 10000, 30000, 60000, 300000].find(s => range / s <= 4) || 600000;
+  // Quicker months sit higher, so improving reads as a climb.
+  const y = ms => Math.round(38 + (ms - low) / range * 176);
+  const x = month => 24 + (month - points[0].month) * 380 / (points.at(-1).month - points[0].month);
+  let grid = '';
+  for (let ms = Math.ceil(low / step) * step; ms <= high; ms += step) grid += `<path stroke="#3c3c42" d="M16 ${y(ms)}h396"/>`;
+  const spots = points.map((p, i) => {
+    const at = x(p.month).toFixed(1), value = p.medianMs < 60000 ? fmt(p.medianMs) : clock(p.medianMs).replace(/^00:0?/, '');
+    return `<g class="tdw-spot" style="--k:${i}"><circle cx="${at}" cy="${y(p.medianMs)}" r="5" fill="#fff"/>` +
+      `<text x="${at}" y="${y(p.medianMs) - 13}" fill="#fff">${value}</text><text x="${at}" y="255" fill="#b9b7b2">${MONTHS[p.month].slice(0, 3)}</text></g>`;
+  }).join('');
+  return el('div', { class:'tdw-chart', role:'img', 'aria-label':'Monthly median. ' +
+    points.map(p => MONTHS[p.month] + ': ' + seconds(p.medianMs)).join(', '), html:
+    `<svg viewBox="0 0 428 264" font-size="12" text-anchor="middle">${grid}<polyline pathLength="1" fill="none" stroke="var(--tdw-pop)" stroke-width="4" stroke-linejoin="round" points="${points.map(p => x(p.month).toFixed(1) + ',' + y(p.medianMs)).join(' ')}"/>${spots}</svg>` });
+}
+
+function progress({ event, points }) {
+  const first = points[0], last = points.at(-1), best = points.reduce((a, b) => b.medianMs < a.medianMs ? b : a);
+  const gap = Math.floor(Math.abs(first.medianMs - last.medianMs) / 10) * 10;
+  return [div('story', kicker(eventName(event) + ' · Monthly median'), gap
+    ? title(hot(gap < 60000 ? (gap / 1000).toFixed(2) + ' seconds' : inWords(gap).join(' ')), ' ', el('br'), last.medianMs < first.medianMs ? 'faster' : 'slower')
+    : title(hot('Steady'), ' ', el('br'), 'all year'),
+  text('Your quickest month was ' + MONTHS[best.month] + ', with a median of ' + seconds(best.medianMs) + '.'),
+  stats([seconds(first.medianMs), MONTHS[first.month]], [seconds(last.medianMs), MONTHS[last.month]])),
+  div('panel', row('Median finish', 'Up is faster'), lineChart(points),
+    el('small', {}, 'Full solves only, +2 included. DNFs and drills are left out.'))];
+}
+
+const improved = p => !!p && p.points.at(-1).medianMs < p.points[0].medianMs;
+
+function chapters(m, scope, name, card) {
   if (!m.attemptCount) {
     const hint = scope === 'guest' ? 'When signed out, only solves saved in this browser are available.' :
       'Solves on other devices appear here after syncing.';
-    return [{ id:'empty', show:() => [div('story', kicker(source),
-      spreadTitle('Your first', 'turn awaits.'), text('No ' + m.year + ' attempts found here. ' + hint)), cube()] }];
+    return [{ id:'empty', show:() => [div('story', kicker(scope === 'guest' ? 'This browser' : 'Your account'),
+      title('Your first ', el('br'), hot('turn awaits')), text('No ' + m.year + ' attempts found here. ' + hint)), cube()] }];
   }
-  const tally = (n, singular, plural = singular + 's') =>
-    div('tally-cell', el('strong', {}, number(n)), ' ', el('span', {}, n === 1 ? singular : plural));
+  const source = scope === 'demo' ? ' · Sample data' : scope === 'guest' ? ' · This browser' : '';
   return [
-    { id:'cover', show:() => [div('story', kicker(source + (m.isPartialYear ? ' · Year to date' : '')),
-      spreadTitle('A year', 'in solves.'),
-      div('tally',
-        tally(m.finishedCount || m.attemptCount, m.finishedCount ? 'Solve' : 'Attempt'),
-        tally(m.activeDays, 'Active day'),
-        tally(m.events.length, 'Event')),
-      el('p', { class:'tdw-date' }, day(m.firstDay) + (m.lastDay !== m.firstDay ? ' – ' + day(m.lastDay) : '') + ' ' + m.year)), cube()] },
-    m.activeMs > 0 && { id:'time', show:() => [div('story', kicker('Total timer time'),
-      spreadTitle('Time', 'on the clock.'), text(count(m.attemptCount, 'attempt') + ' · ' + number(m.finishedCount) +
-        ' finished' + (m.dnfCount ? ' · ' + number(m.dnfCount) + ' DNF' : '') +
-        (m.unscoredCount ? ' · ' + number(m.unscoredCount) + ' unscored' : '')),
-      text('Timed attempts include DNFs, but not inspection, penalties or breaks.'),
-      m.inspectionMs > 0 && text('Plus ' + duration(m.inspectionMs) + ' in inspection.')), dial(m)] },
-    { id:'rhythm', show:() => [div('story', kicker('Your rhythm'),
-      spreadTitle(number(m.activeDays) + (m.activeDays === 1 ? ' day' : ' days'), 'at the timer.'),
-      text('Longest streak: ' + count(m.longestStreak, 'day') + '. Busiest day: ' + count(m.busiestDay.count, 'attempt') + ' on ' + day(m.busiestDay.day) + '.')), months(m)] },
-    { id:'records', show:() => records(m) },
-    m.improvement && { id:'progress', show:() => comparison(m.improvement) },
+    { id:'cover', show:() => [div('story',
+      kicker(day(m.firstDay) + (m.lastDay !== m.firstDay ? ' – ' + day(m.lastDay) : '') + ' ' + m.year + source),
+      title(name ? name + ', your year ' : 'Your year ', el('br'), hot('in solves')),
+      stats(m.finishedCount ? [number(m.finishedCount), plural(m.finishedCount, 'Finish')] : [number(m.attemptCount), plural(m.attemptCount, 'Attempt')],
+        [number(m.activeDays), plural(m.activeDays, 'Active day')], [number(m.events.length), plural(m.events.length, 'Event')])), cube()] },
+    m.activeMs > 0 && { id:'time', show:() => time(m) },
+    { id:'calendar', show:() => calendar(m) },
+    { id:'events', show:() => events(m) },
+    m.progress && { id:'progress', show:() => progress(m.progress) },
     { id:'card', show:card }
   ].filter(Boolean);
 }
 
-/* Tick the big figures up from zero. Each keeps its final width so nothing
-   reflows. Live regions are left alone or a screen reader would read every step. */
+/* Tick the figures up from zero. Each keeps its final width so nothing reflows. */
 function countUp(scene, done) {
   const items = [];
-  for (const node of scene.querySelectorAll('.tdw-figure, .tdw-tally-cell strong')) {
-    if (node.closest('[aria-live]')) continue;
-    const first = node.firstChild, match = first?.nodeType === 3 && /^\d[\d,]*(\.\d+)?(?![\d:.])/.exec(first.data);
-    if (!match) continue;
-    const raw = match[0], places = (match[1] || '.').length - 1, end = Number(raw.replaceAll(',', ''));
+  for (const node of scene.querySelectorAll('.tdw-stat strong, .tdw-timer, .tdw-title em, .tdw-row strong')) {
+    const first = node.firstChild, raw = first?.nodeType === 3 && /^\d[\d,.:]*/.exec(first.data)?.[0];
+    if (!raw) continue;
+    const isClock = /^\d+:\d\d:\d\d$/.test(raw);
+    if (raw.includes(':') && !isClock) continue;
+    const places = (raw.split('.')[1] || '').length;
+    const end = isClock ? raw.split(':').reduce((sum, n) => sum * 60 + Number(n), 0) * 1000 : Number(raw.replaceAll(',', ''));
     const box = el('span', { class:'tdw-count' }, raw);
     first.data = first.data.slice(raw.length);
     node.prepend(box);
     box.style.width = box.offsetWidth + 1 + 'px';
-    items.push(x => { box.textContent = x === 1 ? raw : (end * x).toLocaleString('en-US',
+    items.push(x => { box.textContent = x === 1 ? raw : isClock ? clock(end * x) : (end * x).toLocaleString('en-US',
       { minimumFractionDigits:places, maximumFractionDigits:places }); });
   }
   const start = performance.now() + 120;
@@ -194,7 +195,7 @@ function countUp(scene, done) {
   return () => cancelAnimationFrame(frame);
 }
 
-export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDownload }) {
+export function openWrapped({ metrics, scope, name = '', onClose, createCard, onShare, onDownload }) {
   const dialog = el('dialog', { class:'tdw-dialog', 'aria-label':'Tagda Timer Wrapped' });
   const body = div('content');
   const track = div('track');
@@ -217,7 +218,7 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
   const status = el('span', { class:'tdw-sr', role:'status', 'aria-atomic':true });
   dialog.append(div('head', brand, div('head-end', badge, exit)), body, music.root,
     div('nav', div('chapter-meter', position, track), previous, next), stage, party, status);
-  const slidesFor = () => chapters(metrics, scope, card);
+  const slidesFor = () => chapters(metrics, scope, name, card);
   let slides = slidesFor(), index = -1, target = 0, flying = false, closed = false, releaseCard = null;
   let stopCount = null, stopParty = null;
 
@@ -225,7 +226,7 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
     // Render the poster once, in memory, before the user's gesture. Never
     // reuse it when the year, account or available history changes.
     const snapshot = metrics;
-    const options = { demo:scope === 'demo' };
+    const options = { demo:scope === 'demo', name };
     const info = el('p', { class:'tdw-info', role:'status' }, 'Preparing your card…');
     const poster = el('img', { class:'tdw-poster', alt:describeWrappedCard(snapshot, options), hidden:true });
     const share = button('share','Share card', () => exportCard(onShare), icon('share'), 'Share');
@@ -266,8 +267,8 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
       }
     }
     prepare();
-    return [div('story', kicker('Your timing slip'), spreadTitle('A year', 'to keep.'),
-      text('Private until you share it. No name or account details.'),
+    return [div('story', kicker((name ? name + ' · ' : '') + 'Wrapped ' + snapshot.year), title('Your year ', el('br'), hot('in one card')),
+      text('Private until you share it. It includes ' + (name ? 'your name and ' : '') + 'the stats shown here.'),
       div('actions', share, save, retry), info), div('preview', poster)];
   }
 
@@ -276,6 +277,7 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
   function go(i) {
     if (closed || !slides[i]) return;
     target = i;
+    music.nudge();
     if (flying) return;
     if (calm.matches) paint(i);
     else turn(i);
@@ -308,7 +310,7 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
       onEnd() {
         settle();
         if (target !== i) go(target);
-        else if (slides[i].id === 'card' || (slides[i].id === 'progress' && metrics.improvement?.direction === 'faster')) {
+        else if (slides[i].id === 'card' || (slides[i].id === 'progress' && improved(metrics.progress))) {
           stopParty = confetti(party);
         }
       },
@@ -351,7 +353,7 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
     scene.dataset.slide = id;
     scene.dataset.direction = i < index ? 'back' : 'forward';
     body.replaceChildren(scene);
-    body.scrollTop = 0;
+    body.scrollTop = dialog.scrollTop = 0;
     index = i;
     track.replaceChildren(...slides.map((s, j) => el('span', { class:j <= i ? 'tdw-filled' : '',
       style:{ background:j <= i ? FACES[FACE_OF[s.id]].page : '' } })));
@@ -410,11 +412,13 @@ export function openWrapped({ metrics, scope, onClose, createCard, onShare, onDo
   next.autofocus = true;
   document.body.append(dialog);
   dialog.showModal();
+  music.start();
   if (!calm.matches) turn(0, true);
   return { close, update(nextData) {
     if (closed) return;
     metrics = nextData.metrics;
     scope = nextData.scope ?? scope;
+    name = nextData.name ?? name;
     // Refresh in place: a sync is not a reason to turn the cube.
     const id = slides[target].id;
     slides = slidesFor();

@@ -4,6 +4,10 @@
 const assert = require('node:assert/strict');
 const runner = require(process.env.TAGDA_PLAYWRIGHT_PATH || '@playwright/test');
 const base = (process.argv[2] || 'http://127.0.0.1:8765').replace(/\/$/, '');
+// The song is the one thing the recap fetches from outside. Match both addresses
+// whole, so anything extra in them (a name, a time, an id) still fails.
+const isSong = href => href === 'https://www.youtube.com/iframe_api' ||
+  href.replace(/&mute=1$/, '') === 'https://www.youtube-nocookie.com/embed/SWOUqPpYDT8?autoplay=1&start=100&playsinline=1&rel=0&enablejsapi=1&origin=' + encodeURIComponent(new URL(base).origin);
 if (!/^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(base)) throw Error('Local QA only');
 const engine = process.argv.slice(3).find(arg => !arg.startsWith('--')) || 'chromium';
 const large = process.argv.includes('--large');
@@ -17,8 +21,8 @@ const start = async page => {
   });
 };
 
-// Split 50 comparable results across two sessions. Neither session alone
-// qualifies for the progress page. The current session also has a 2025 PB.
+// 50 solves over two sessions and two months: 20 s in January, 15 s in
+// February. The current session also has a solve from 2025.
 async function seed(page, count) {
   await page.evaluate(async n => {
     const { Sessions, Solves } = await import('/js/db.js');
@@ -28,7 +32,7 @@ async function seed(page, count) {
     if (n > 25) await Sessions.put(other);
     const rows = Array.from({ length: n }, (_, i) => ({
       id: 'fixture-' + i, sessionId: i < 25 ? app.session.id : other.id, event: '333', mode: 'wca',
-      timeMs: i < 25 ? 20000 : 15000, penalty: 'none', scramble: 'R U F', comment: 'private-comment-qa',
+      timeMs: i < 31 ? 20000 : 15000, penalty: 'none', scramble: 'R U F', comment: 'private-comment-qa',
       createdAt: Date.UTC(2026, 0, 1 + i, 5),
     }));
     await Solves.putMany([...rows, { ...rows[0], id: 'old', createdAt: Date.UTC(2025, 11, 31, 18, 29), timeMs: 1234 }]);
@@ -80,11 +84,9 @@ async function verifySlide(page, name, reduced, count) {
   if (reduced) assert.equal(state.moving, false, name + ' respects reduced motion');
   assert.doesNotMatch(state.text, /private-\w+-qa|NaN|undefined|Infinity/);
   if (name === 'cover') assert.match(state.text, /2026/);
-  if (name === 'progress') assert.match(state.text, /25(?:\.0)?\s*%/);
-  if (name === 'records') {
-    assert.match(state.text, count === 1 ? /20[.,]00/ : /15[.,]00/);
-    assert.doesNotMatch(state.text, /1[.,]23/);
-  }
+  if (name === 'progress' && !large) assert.match(state.text, /5\.00 seconds\s+faster[\s\S]*20\.00s[\s\S]*15\.00s/i);
+  if (name === 'calendar') assert.equal(await page.locator(dialog + ' .tdw-days i').count(), 365);
+  if (name === 'events') assert.match(state.text, /every attempt was 3×3/i);
   if (name === 'card') await page.locator(dialog + ' .tdw-save:enabled').waitFor();
 }
 
@@ -113,7 +115,7 @@ async function run(browser, { label, width, height, count, signed = false, offli
       if (signed && url.pathname === '/js/sync-auth.js') {
         const response = await route.fetch({ maxRedirects: 0 });
         const source = await response.text();
-        const body = source.replace('export function currentUser() {', '$& return { uid: "private-user-qa" };');
+        const body = source.replace('export function currentUser() {', '$& return { uid: "private-user-qa", displayName: "Asha private-surname-qa", email: "private-email-qa" };');
         assert.notEqual(body, source, 'auth test seam still exists');
         return route.fulfill({ response, body });
       }
@@ -125,6 +127,7 @@ async function run(browser, { label, width, height, count, signed = false, offli
       // The timer itself preloads the public Firebase SDK on the first key/pointer.
       // These requests remain blocked. Ignore only the static SDK load or its numbered retry.
       if (req.method() === 'GET' && /^https:\/\/www\.gstatic\.com\/firebasejs\/[\d.]+\/firebase-(?:database|app|auth)\.js(?:\?retry=\d+)?$/.test(req.url())) return;
+      if (req.method() === 'GET' && isSong(req.url())) return;
       if (req.method() !== 'GET' || /private-|fixture-/.test(req.url()) ||
           (url.origin !== base && !backgroundRead.test(url.pathname))) {
         violations.push(req.method() + ' ' + url.pathname);
@@ -136,6 +139,7 @@ async function run(browser, { label, width, height, count, signed = false, offli
     await page.clock.setFixedTime(new Date('2026-12-17T10:00:00Z'));
     // The built-in webcam announcement otherwise sits over the tablet Stats menu.
     await page.addInitScript(() => {
+      if (window !== top) return; // the song's frame has no storage here
       const dismissed = { v: 1, answer: 'dismissed', shows: 1 };
       localStorage.setItem('tdt-ann', JSON.stringify({ 'webcam-replay': dismissed, feedback: dismissed }));
     });
@@ -180,11 +184,14 @@ async function run(browser, { label, width, height, count, signed = false, offli
     else if (keyboard) await page.locator('#btn-wrapped').press('Enter');
     else if (width < 1024) await page.locator('#btn-wrapped').tap();
     else await page.locator('#btn-wrapped').click();
-    const slides = !count ? ['empty'] : ['cover', 'time', 'rhythm', 'records', ...(count >= 50 ? ['progress'] : []), 'card'];
+    const slides = !count ? ['empty'] : ['cover', 'time', 'calendar', 'events', ...(count >= 50 ? ['progress'] : []), 'card'];
     await verifySlide(page, slides[0], reduced, count);
     const intro = await page.locator(dialog).innerText();
-    assert.match(intro, signed ? /(?:synced|available) history/i : /This browser/i);
-    if (count) assert.match(intro, new RegExp(count + '\\s+solve', 'i'));
+    if (signed) assert.doesNotMatch(intro, /This browser/i);
+    else assert.match(intro, /This browser/i);
+    // First name only when signed in. A guest without a username stays nameless.
+    if (count) assert.match(intro, signed ? /Asha, your year/ : /(^|\n)Your year/);
+    if (count) assert.match(intro, new RegExp(count + '\\s+finish', 'i'));
     if (keyboard) {
       await page.keyboard.press('Shift+Tab');
       await page.keyboard.press('d');
@@ -262,6 +269,7 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
     page.setDefaultTimeout(25000);
     await page.clock.setFixedTime(new Date('2026-12-17T10:00:00Z'));
     await page.addInitScript(() => {
+      if (window !== top) return; // the song's frame has no storage here
       const dismissed = { v: 1, answer: 'dismissed', shows: 1 };
       localStorage.setItem('tdt-ann', JSON.stringify({ 'webcam-replay': dismissed, feedback: dismissed }));
     });
@@ -287,8 +295,8 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
       // results only, so we don't time database seeding or load 100k into the timer UI.
       const rows = Array.from({ length: count - 1 }, (_, i) => ({
         id: 'synthetic-' + i, sessionId: 'synthetic-session', event: '333', mode: 'wca',
-        timeMs: i === 101 ? 9250 : i < 25 ? 20000 : 15000, penalty: 'none',
-        createdAt: Date.UTC(2026, 0, 1) + i * 1000, inspectionMs: 4000,
+        timeMs: i % 2 ? 15000 : 20000, penalty: 'none',
+        createdAt: Date.UTC(2026, i % 2, 1) + i * 1000, inspectionMs: 4000,
         scramble: 'private-worker-poison', comment: 'private-worker-poison',
         ownerUid: 'private-worker-poison', smartCube: ['private-worker-poison'],
         caseId: i === 100 ? 'private-worker-poison' : undefined,
@@ -314,8 +322,8 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
         worker.addEventListener('message', e => {
           stats.received++;
           stats.summary = e.data.metrics ? {
-            attempts: e.data.metrics.attemptCount, best: e.data.metrics.events[0].bestSingle.value,
-            percentFaster: e.data.metrics.improvement.percentFaster,
+            attempts: e.data.metrics.attemptCount,
+            medians: e.data.metrics.progress.points.map(p => p.medianMs),
           } : null;
         });
         worker.addEventListener('error', () => stats.failures++);
@@ -352,7 +360,7 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
       const cover = page.locator(slide('cover'));
       await cover.waitFor();
       await page.waitForFunction(() => !document.querySelector('dialog.tdw-moving'));
-      assert.match(await cover.innerText(), new RegExp((count - 1).toLocaleString('en-US') + '\\s+solves', 'i'));
+      assert.match(await cover.innerText(), new RegExp((count - 1).toLocaleString('en-US') + '\\s+finishes', 'i'));
     };
 
     await openPalette(page);
@@ -399,10 +407,10 @@ async function runLarge(browser, { label, count = 15000, offline = false, mode =
       }
       assert.equal(worker.privateContent, false);
       assert.ok(worker.solveKeys.every(k => ['id', 'sessionId', 'event', 'mode', 'createdAt',
-        'timeMs', 'penalty', 'penaltyUpdatedAt', 'fmcMoves', 'inspectionMs', 'caseId', 'relay', 'race'].includes(k)));
+        'timeMs', 'penalty', 'penaltyUpdatedAt', 'fmcMoves', 'inspectionMs', 'caseId', 'relay'].includes(k)));
       assert.ok(worker.sessionKeys.every(k => ['id', 'event', 'relay'].includes(k)));
       assert.equal(worker.terminations, 1);
-      if (worker.received) assert.deepEqual(worker.summary, { attempts: count - 1, best: 9250, percentFaster: 25 });
+      if (worker.received) assert.deepEqual(worker.summary, { attempts: count - 1, medians: [20000, 15000] });
       if (mode === 'script-error') assert.equal(worker.failures, 1);
     }
     if ((mode === 'pass' && count >= WORKER_THRESHOLD) || mode === 'hold') {

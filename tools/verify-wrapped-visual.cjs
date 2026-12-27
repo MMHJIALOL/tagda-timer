@@ -4,9 +4,13 @@ const path = require('node:path');
 const fs = require('node:fs/promises');
 const { chromium } = require(process.env.TAGDA_PLAYWRIGHT_PATH || '@playwright/test');
 const base = new URL(process.argv[2] || 'http://127.0.0.1:8765/tools/wrapped-preview/?demo=1');
+// The song is the one thing the recap fetches from outside. Match both addresses
+// whole, so anything extra in them (a name, a time, an id) still fails.
+const isSong = href => href === 'https://www.youtube.com/iframe_api' ||
+  href.replace(/&mute=1$/, '') === 'https://www.youtube-nocookie.com/embed/SWOUqPpYDT8?autoplay=1&start=100&playsinline=1&rel=0&enablejsapi=1&origin=' + encodeURIComponent(new URL(base).origin);
 assert.ok(base.protocol === 'http:' && /^(localhost|127\.0\.0\.1)$/.test(base.hostname));
 const output = path.resolve('audit-qa', 'wrapped-revision');
-const scenes = ['cover','time','rhythm','records','progress','card'];
+const scenes = ['cover','time','calendar','events','progress','card'];
 
 async function visual(browser, [width,height], motion) {
   const context = await browser.newContext({
@@ -24,7 +28,8 @@ async function visual(browser, [width,height], motion) {
         }
         return r.continue();
       }
-      foreign.push(r.request().url()); return r.abort();
+      if (!isSong(r.request().url())) foreign.push(r.request().url());
+      return r.abort();
     });
     const page = await context.newPage();
     page.on('pageerror', e => errors.push(e.message));

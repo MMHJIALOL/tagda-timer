@@ -1,12 +1,21 @@
-/* A 9:16 poster, drawn on-device. Only selected numbers and catalogue
-   labels reach the canvas. Never copy strings out of a solve or session. */
+/* The shareable card, drawn on-device. Only totals, catalogue labels and the
+   cuber's own display name reach the canvas. Never copy strings out of a solve
+   or session. */
 import { EVENTS } from './events.js';
 import { download, fmt } from './util.js';
-import { FACES } from './wrapped-cube.js';
 
-const W = 1080, H = 1920;
+const W = 1080, H = 1350;
 const DISPLAY = 'Inter, system-ui, sans-serif';
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
+const RED = '#f32052', DIM = '#bbbbbb';
+const MONTHS = 'Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec'.split(' ');
+
+/** "3×3", "3×3 One-Handed", "FTO". Ids the catalogue doesn't know become "Other". */
+export function eventName(id) {
+  const event = Object.hasOwn(EVENTS, id) && EVENTS[id];
+  if (!event) return 'Other';
+  return (/^\d{3}$/.test(id) ? event.short : event.name).replace(/(\d)x(\d)/g, '$1×$2');
+}
 
 function yearOf(m) {
   if (!Number.isInteger(m?.year) || m.year < 1000 || m.year > 9999) {
@@ -16,156 +25,86 @@ function yearOf(m) {
 }
 
 function duration(ms) {
-  if (!Number.isFinite(ms) || ms <= 0) return '0s';
-  if (ms < 1000) return '<1s';
-  const seconds = Math.floor(ms / 1000);
-  const minutes = Math.floor(seconds / 60);
-  if (!minutes) return `${seconds}s`;
-  if (minutes < 60) return `${minutes}m ${seconds % 60}s`;
-  return `${Math.floor(minutes / 60)}h ${minutes % 60}m`;
+  const minutes = Math.floor(ms / 60000);
+  if (!minutes) return Math.floor(ms / 1000) + 's';
+  if (minutes < 60) return minutes + 'm ' + Math.floor(ms / 1000 % 60) + 's';
+  return Math.floor(minutes / 60).toLocaleString('en-US') + 'h ' + minutes % 60 + 'm';
 }
 
-function highlight(events) {
-  const known = events.filter(e => Object.prototype.hasOwnProperty.call(EVENTS, e.event));
-  const best = known.find(e => Number.isFinite(e.bestSingle?.value) && e.bestSingle.value >= 0);
-  if (best) {
-    const { value, unit } = best.bestSingle;
-    return [EVENTS[best.event].short.replace('x', '\u00d7') + ' BEST', unit === 'moves' ? `${value} moves` : fmt(value)];
-  }
-  if (known.length) return ['TOP EVENT', EVENTS[known[0].event].short];
-  return ['EVENTS', String(events.length)];
-}
+const day = iso => Number(iso.slice(8)) + ' ' + MONTHS[Number(iso.slice(5, 7)) - 1];
 
-function cardFields(m) {
+function cardFields(m, name) {
   const count = m.finishedCount || m.attemptCount;
-  const label = m.finishedCount ? 'solve' : 'attempt';
-  const stats = [
-    m.activeMs > 0 ? ['Solving time', duration(m.activeMs)] : ['Attempts', String(m.attemptCount)],
-    ['Active days', String(m.activeDays)],
-    ['Longest streak', m.longestStreak + (m.longestStreak === 1 ? ' day' : ' days')],
-    highlight(m.events),
-  ];
-  return { count, label: label + (count === 1 ? '' : 's'), stats };
+  const last = m.progress?.points.at(-1);
+  return {
+    heading: name ? name + '’s year in solves' : 'Your year in solves',
+    count: count.toLocaleString('en-US'),
+    label: (m.finishedCount ? (count === 1 ? 'finish' : 'finishes') : (count === 1 ? 'attempt' : 'attempts')) +
+      ' across ' + m.events.length + (m.events.length === 1 ? ' event' : ' events'),
+    stats: [
+      [String(m.activeDays), m.activeDays === 1 ? 'Active day' : 'Active days'],
+      [String(m.longestStreak), 'Day streak'],
+      m.activeMs > 0 ? [duration(m.activeMs), 'Solving time'] : [m.attemptCount.toLocaleString('en-US'), 'Attempts'],
+      last ? [fmt(last.medianMs) + (last.medianMs < 60000 ? 's' : ''), MONTHS[last.month] + ' ' + eventName(m.progress.event) + ' median']
+        : [m.busiestDay.count.toLocaleString('en-US'), 'Attempts on busiest day'],
+    ],
+    dates: day(m.firstDay) + (m.lastDay === m.firstDay ? '' : ' – ' + day(m.lastDay)) + ' ' + m.year,
+  };
 }
 
-// Use the same data selection as the poster so its textual preview always
-// tells the viewer exactly which aggregate values an export will contain.
-export function describeWrappedCard(m, { demo = false } = {}) {
-  const { count, label, stats } = cardFields(m);
-  const description = stats.map(([key, value]) =>
-    key.toLowerCase().endsWith(' best') && !value.endsWith(' moves')
-      ? key + ': ' + value + (value.includes(':') ? '' : ' seconds')
-      : key + ': ' + value).join('. ');
-  return (demo ? 'Sample data. ' : '') + 'Tagda Wrapped. ' +
-    count.toLocaleString('en-US') + ' ' + label + ' in ' + m.year + '. ' + description + '.';
+// Built from the same fields as the picture, so the text alternative always
+// says exactly what an export will contain.
+export function describeWrappedCard(m, { demo = false, name = '' } = {}) {
+  const { heading, count, label, stats, dates } = cardFields(m, name);
+  return (demo ? 'Sample data. ' : '') + heading + ', ' + m.year + '. ' + count + ' ' + label + '. ' +
+    stats.map(([value, key]) => key + ': ' + value).join('. ') + '. ' + dates + '.';
 }
 
-// The printed year record uses the visual language of a timing slip: a
-// calibrated rule, perforated edge, readout, and a line per result. Nothing
-// in the ornament is presented as a chart or a record.
-function paint(ctx, m, demo) {
-  const PAPER = FACES.white.page;
-  const INK = '#1d1d20';
-  const MUTED = '#55555a';
-  const RED = FACES.white.pop;
-  const RULE = '#b9b6ae';
-  const EDGE = '#d3d0c8';
-  const { count, label, stats } = cardFields(m);
-  const L = 114, R = 966, WIDTH = R - L;
-
-  ctx.fillStyle = '#1d1d20';
-  ctx.fillRect(0, 0, W, H);
-  // Paper grain is confined to the ticket and deterministic (no assets).
-  const top = 79, bottom = 1841;
-  ctx.fillStyle = PAPER;
-  ctx.fillRect(53, top, 974, bottom - top);
-  ctx.beginPath();
-  for (let x = 53; x < 1027; x += 22) {
-    const to = Math.min(1027, x + 22), mid = (x + to) / 2;
-    ctx.moveTo(x, top); ctx.lineTo(mid, top - 8); ctx.lineTo(to, top);
-    ctx.moveTo(x, bottom); ctx.lineTo(mid, bottom + 8); ctx.lineTo(to, bottom);
-  }
-  ctx.fill();
-  // A sparse dot texture keeps the warm paper from reading as simple white.
-  let seed = 7433;
-  const rand = () => (seed = (1664525 * seed + 1013904223) >>> 0) / 4294967296;
-  ctx.fillStyle = '#67553d11';
-  for (let i = 0; i < 6200; i++) ctx.fillRect(54 + rand() * 970, 80 + rand() * 1760, 1, 1);
-
-  function text(value, x, y, size, maxWidth, color, { mono = false, align = 'left', weight = 700 } = {}) {
-    ctx.font = weight + ' ' + size + 'px ' + (mono ? MONO : DISPLAY);
-    ctx.textAlign = align;
+function paint(ctx, m, { demo, name, logo }) {
+  const { heading, count, label, stats, dates } = cardFields(m, name);
+  const L = 74, R = 1006;
+  function text(value, x, y, size, { color = '#ffffff', mono = false, weight = 700, room = R - x } = {}) {
+    const font = px => weight + ' ' + px + 'px ' + (mono ? MONO : DISPLAY);
+    ctx.font = font(size);
+    const width = ctx.measureText(value).width;
+    if (width > room) ctx.font = font(Math.floor(size * room / width));
     ctx.fillStyle = color;
-    const measured = ctx.measureText(value).width;
-    if (measured > maxWidth) {
-      const fitted = Math.floor(size * maxWidth / measured);
-      ctx.font = weight + ' ' + fitted + 'px ' + (mono ? MONO : DISPLAY);
-    }
-    ctx.fillText(value, x, y, maxWidth);
+    ctx.fillText(value, x, y, room);
+    return Math.min(width, room);
   }
-  function line(y, color = RULE, width = 2, dash = []) {
-    ctx.beginPath();
-    ctx.setLineDash(dash);
-    ctx.moveTo(L, y); ctx.lineTo(R, y);
-    ctx.strokeStyle = color;
-    ctx.lineWidth = width;
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-  function mark(y) {
-    line(y, EDGE, 3);
-    ctx.fillStyle = RULE;
-    for (let i = 0; i <= 60; i++) {
-      const h = i % 10 === 0 ? 22 : i % 5 === 0 ? 14 : 6;
-      ctx.fillRect(L + i * WIDTH / 60, y - h, 2, h);
-    }
-  }
-
-  text('TAGDA TIMER', L, 169, 46, 415, INK);
-  text((demo ? 'DEMO / ' : '') + 'WRAPPED / ' + m.year, R, 167, 28, 430, MUTED, { mono:true, align:'right' });
-  line(207, INK, 4);
-
-  text('YEAR RECORD', L, 281, 36, 440, RED, { mono:true });
-  text(m.isPartialYear ? 'YEAR TO DATE' : 'FULL YEAR', R, 281, 27, 340, MUTED, { mono:true, align:'right' });
-
-  const readout = count.toLocaleString('en-US');
-  text(readout, 105, 557, 247, 865, INK, { mono:true });
-  text(label.toUpperCase() + ' IN ' + m.year, L, 640, 48, 600, INK);
-  // The six faces, in the order the recap turns through them.
-  Object.values(FACES).forEach((face, i) => {
-    ctx.fillStyle = face.page;
-    ctx.strokeStyle = INK;
-    ctx.lineWidth = 4;
-    ctx.fillRect(L + WIDTH - 226 + i * 38, 606, 32, 32);
-    ctx.strokeRect(L + WIDTH - 226 + i * 38, 606, 32, 32);
+  ctx.fillStyle = '#090909';
+  ctx.fillRect(0, 0, W, H);
+  if (logo) ctx.drawImage(logo, 60, 56, 88, 88);
+  const brand = logo ? 165 : L;
+  text('Timer', brand + text('Tagda ', brand, 115, 44, { weight:600 }), 115, 44, { color:RED, weight:800 });
+  ctx.textAlign = 'right';
+  text((demo ? 'Sample · ' : '') + 'Wrapped ' + m.year, R, 112, 34, { room:480 });
+  ctx.textAlign = 'left';
+  text(heading, 70, 290, 66);
+  text(count, 60, 505, 183, { color:RED, mono:true });
+  text(label, L, 575, 45);
+  stats.forEach(([value, key], i) => {
+    const x = L + i % 2 * 485, y = 761 + Math.floor(i / 2) * 177;
+    text(value, x, y, 76, { mono:true, room:445 });
+    text(key, x, y + 55, 34, { color:DIM, weight:500, room:445 });
   });
-
-  mark(715);
-  const rows = [stats[3], ...stats.slice(0, 3)];
-  const jump = 193;
-  rows.forEach(([key, value], index) => {
-    const y = 756 + index * jump;
-    ctx.fillStyle = index === 0 ? INK : (index % 2 === 1 ? '#e0ddd5' : PAPER);
-    ctx.fillRect(L, y, WIDTH, jump - 8);
-    text('0' + (index + 1), L + 24, y + 49, 28, 75, index === 0 ? FACES.yellow.glow : RED, { mono:true });
-    text(key.toUpperCase(), L + 100, y + 60, 40, 705, index === 0 ? PAPER : INK);
-    text(value, R - 24, y + 150, 86, 755, index === 0 ? PAPER : INK, { mono:true, align:'right' });
+  text('Attempts by month', L, 1090, 30, { color:DIM });
+  const most = Math.max(...m.attemptsByMonth, 1);
+  ctx.fillStyle = RED;
+  m.attemptsByMonth.forEach((n, i) => {
+    const h = Math.max(2, 120 * n / most);
+    ctx.fillRect(L + i * 79, 1230 - h, 62, h);
   });
-
-  const perforation = 1579;
-  line(perforation, MUTED, 3, [4, 9]);
-  ctx.fillStyle = '#1d1d20';
-  for (const x of [53, 1027]) {
-    ctx.beginPath();
-    ctx.arc(x, perforation, 22, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  text('TIME YOUR NEXT SOLVE', L, 1654, 32, 852, RED, { mono:true });
-  text('tagdatimer.me', L, 1745, 64, 830, INK);
+  text(dates, L, 1300, 29, { color:DIM });
 }
 
-export async function createWrappedCard(metrics, { demo = false } = {}) {
+async function loadLogo() {
+  const img = new Image();
+  img.src = new URL('../assets/logo-96.png', import.meta.url).href;
+  try { await img.decode(); return img; } catch { return null; } // the card still works without it
+}
+
+export async function createWrappedCard(metrics, { demo = false, name = '' } = {}) {
   yearOf(metrics);
   if (!Number.isSafeInteger(metrics.attemptCount) || metrics.attemptCount < 1) {
     throw new Error('No attempts to share for this year.');
@@ -173,6 +112,7 @@ export async function createWrappedCard(metrics, { demo = false } = {}) {
   if (![metrics.finishedCount, metrics.activeDays, metrics.longestStreak].every(Number.isSafeInteger)) {
     throw new Error('Incomplete recap totals.');
   }
+  const logo = await loadLogo();
   // Use the app's bundled fonts. Slow or unavailable fonts must not block export.
   if (document.fonts?.load) {
     const faces = [DISPLAY, MONO].map(font => document.fonts.load('700 40px ' + font));
@@ -183,7 +123,7 @@ export async function createWrappedCard(metrics, { demo = false } = {}) {
   canvas.height = H;
   const ctx = canvas.getContext('2d');
   if (!ctx || !canvas.toBlob) throw new Error('This browser cannot export an image.');
-  paint(ctx, metrics, demo);
+  paint(ctx, metrics, { demo, name, logo });
   return new Promise((resolve, reject) => canvas.toBlob(blob => {
     if (blob) resolve(blob);
     else reject(new Error('Could not save the recap image.'));

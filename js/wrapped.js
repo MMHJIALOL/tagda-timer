@@ -1,7 +1,7 @@
 /* A read-only view of the timer's existing local history. Signed-in users
    already receive their cloud history in these same stores. Don't bootstrap
    Firebase, fetch accounts or write a second copy for the recap. */
-import { Sessions, Solves } from './db.js';
+import { KV, Sessions, Solves } from './db.js';
 import { currentUser } from './sync-auth.js';
 import { computeWrapped } from './wrapped-metrics.js';
 import { openWrapped } from './wrapped-ui.js';
@@ -45,7 +45,7 @@ function computeOffThread({ solves, sessions, ...calendar }, signal) {
             id: s.id, sessionId: s.sessionId, event: s.event, mode: s.mode,
             createdAt: s.createdAt, timeMs: s.timeMs, penalty: s.penalty,
             penaltyUpdatedAt: s.penaltyUpdatedAt, fmcMoves: s.fmcMoves,
-            inspectionMs: s.inspectionMs, caseId: !!s.caseId, relay: !!s.relay, race: !!s.race,
+            inspectionMs: s.inspectionMs, caseId: !!s.caseId, relay: !!s.relay,
           })),
         });
         await new Promise(resolve => setTimeout(resolve, 0));
@@ -59,8 +59,15 @@ function computeOffThread({ solves, sessions, ...calendar }, signal) {
   });
 }
 
+// The username set in the app, else the first name on the signed-in account.
+// Someone with neither gets "Your year". An email address is never used.
+function cuberName(settings) {
+  const chosen = String(settings?.raceName || '').trim();
+  return (chosen || String(currentUser()?.displayName || '').trim().split(/\s+/)[0]).slice(0, 18);
+}
+
 async function readYear(signal) {
-  const [solves, sessions] = await Promise.all([Solves.all(), Sessions.all()]);
+  const [solves, sessions, settings] = await Promise.all([Solves.all(), Sessions.all(), KV.get('settings', {})]);
   if (signal.aborted) return null;
   const input = {
     solves, sessions, year: 2026, now: Date.now(),
@@ -79,6 +86,7 @@ async function readYear(signal) {
   return {
     metrics: metrics ?? computeWrapped(input),
     scope: currentUser() ? 'signed-in' : 'guest',
+    name: cuberName(settings),
   };
 }
 

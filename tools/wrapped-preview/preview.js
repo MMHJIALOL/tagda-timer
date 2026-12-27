@@ -67,7 +67,7 @@ if (!allowed) {
     try {
       if (!document.querySelector('link[href="/css/wrapped.css"]')) await loadStyle();
       wrapped = openWrapped({
-        metrics, scope:'demo', createCard:share ? (m) => share.createWrappedCard(m,{demo:true}) : undefined,
+        metrics, scope:'demo', createCard:share ? (m, options) => share.createWrappedCard(m, options) : undefined,
         onShare:share?.shareWrappedCard,onDownload:share?.downloadWrappedCard,
         onClose:() => { btn.disabled = false; btn.focus(); }
       });

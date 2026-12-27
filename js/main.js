@@ -6971,6 +6971,12 @@ function wireChrome() {
   window.addEventListener('sotd-done', syncSotdChip);
   $('#btn-about').addEventListener('click', () => openPanel('About', 'buildAbout', undefined, app));
   $('#btn-wrapped-times')?.addEventListener('click', e => app.openWrapped(e.currentTarget));
+  // Fetch the recap while the pointer is on its way, so it opens with the music.
+  for (const type of ['pointerenter', 'focus']) $('#btn-wrapped-times')?.addEventListener(type, () => {
+    if (!timerIdle()) return;
+    import('./wrapped.js').catch(() => {});
+    loadWidgetStyle('wrapped').catch(() => {});
+  }, { once: true });
   $('#btn-open-history').addEventListener('click', () => openPanel(t('All solves'), 'buildHistory', { wide: true }, app));
 
   /* Compact topbar menu. The panel is the icon row itself (see the CSS at the

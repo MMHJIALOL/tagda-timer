@@ -23,8 +23,6 @@ test('separates raw elapsed time from penalties and retains recorded DNF duratio
   assert.equal(summary.activeMs, 24_000);
   assert.equal(summary.inspectionMs, 1500);
   assert.deepEqual([summary.attemptCount, summary.finishedCount, summary.dnfCount, summary.unscoredCount], [5, 2, 2, 1]);
-  assert.deepEqual(summary.events[0].bestSingle, { value: 10_000, createdAt: start + 1, unit: 'ms' });
-  assert.equal(summary.events[0].bestAo5, null);
 });
 
 test('excludes out-of-year and future records using the selected local calendar', () => {
@@ -60,40 +58,43 @@ test('counts streaks by days through DST and does not require a completed solve'
   assert.deepEqual(result.busiestDay, { day: '2026-03-09', count: 2 });
 });
 
-test('uses penalty-correct WCA averages within a session and mode', () => {
-  const input = [9000, 10000, 11000, 12000, 13000].map((ms, i) =>
-    make(ms, start + i, { penalty: i === 4 ? 'DNF' : i === 3 ? '+2' : 'none' }));
-  assert.deepEqual(recap(input).events[0].bestAo5, { value: 35000 / 3, unit: 'ms' });
-  assert.equal(recap(input.map((s, i) => i === 4 ? { ...s, sessionId: 'other' } : s)).events[0].bestAo5, null);
-  assert.equal(recap(input.map((s, i) => i === 4 ? { ...s, mode: 'pll' } : s)).events[0].bestAo5, null);
-  assert.equal(recap(input.map((s, i) => i === 2 ? { ...s, timeMs: null } : s)).events[0].bestAo5, null);
-  assert.equal(recap(input.map((s, i) => i === 2 ? { ...s, penalty: 'DNF' } : s)).events[0].bestAo5, null);
-});
-
 test('keeps Fewest Moves separate and omits ambiguous FMC elapsed time', () => {
   const samples = [27, 28, 29, 30, 31].map((n, i) =>
     make(n * 1000, start + i, { event: '333fm', fmcMoves: n }));
   const result = recap([...samples, make(10_000, start + 8, { event: '222' })]);
   assert.equal(result.activeMs, 10_000);
-  assert.equal(result.favoriteEvent, '333fm');
-  assert.equal(result.events[0].activeMs, 0);
-  assert.deepEqual(result.events[0].bestAo5, { value: 29, unit: 'moves' });
-  assert.equal(result.events[0].bestSingle.value, 27);
+  assert.equal(result.finishedCount, 6);
+  assert.deepEqual(result.events, [{ event: '333fm', attemptCount: 5 }, { event: '222', attemptCount: 1 }]);
+  assert.equal(result.progress, null);
 });
 
-test('compares nonoverlapping comparable solve groups and does not claim small samples improved', () => {
-  const input = Array.from({ length: 50 }, (_, i) =>
-    make(i < 25 ? 20_000 : 16_000, start + i, { sessionId: i < 21 ? 'main' : 'next' }));
-  const result = recap([...input,
-    make(7_000, start - 1, { mode: 'pll' }), make(8_000, start + 51, { event: '222' }),
-    make(8_000, start + 52, { penalty: 'DNF' }),
-  ]);
-  assert.deepEqual(result.improvement, {
-    event: '333', mode: 'wca', sampleSize: 25, earlyMedianMs: 20_000,
-    lateMedianMs: 16_000, percentFaster: 20, direction: 'faster',
-  });
-  assert.equal(recap(input.slice(1)).improvement, null);
-  assert.equal(recap(input.map((s, i) => ({ ...s, timeMs: i < 25 ? 10_000 : 11_000 }))).improvement.direction, 'slower');
+const month = (n, times, extra) => times.map((ms, i) => make(ms, Date.UTC(2026, n, 1 + i % 28, 5, i), extra));
+
+test('monthly medians use penalty-adjusted full solves and skip thin months', () => {
+  const input = [
+    ...month(1, [19_000, 21_000, 20_000, 18_000, 30_000]),
+    ...month(2, [1_000, 1_000]), // too few to say anything about March
+    ...month(4, [14_000, 16_000, 15_000, 17_000]), make(13_500, '2026-05-20T05:00:00Z', { penalty: '+2' }),
+    // None of these is a full 3x3 solve.
+    ...month(4, Array(9).fill(2_000), { mode: 'pll' }), ...month(4, Array(9).fill(2_000), { caseId: 'T' }),
+    ...month(4, Array(9).fill(2_000), { relay: true }), ...month(4, Array(9).fill(2_000), { penalty: 'DNF' }),
+  ];
+  assert.deepEqual(recap(input).progress, { event: '333', points: [
+    { month: 1, medianMs: 20_000 }, { month: 4, medianMs: 15_500 } ] });
+  assert.equal(recap(month(1, Array(50).fill(20_000))).progress, null, 'one month cannot show a change');
+});
+
+test('monthly medians prefer 3x3, then the most practised event with enough months', () => {
+  const two = extra => [...month(0, Array(6).fill(9_000), extra), ...month(3, Array(6).fill(8_000), extra)];
+  const minx = [...two({ event: 'minx' }), ...two({ event: 'minx' })];
+  assert.equal(recap([...minx, ...two()]).progress.event, '333');
+  assert.equal(recap([...minx, ...month(0, Array(40).fill(9_000))]).progress.event, 'minx');
+});
+
+test('counts each local day for the calendar', () => {
+  const result = recap([make(9_000, '2026-02-01T18:29:00Z'), make(9_000, '2026-02-01T18:30:00Z'),
+    make(9_000, '2026-02-02T09:00:00Z')], { timeZone: 'Asia/Kolkata' });
+  assert.deepEqual(result.days, { '2026-02-01': 1, '2026-02-02': 2 });
 });
 
 test('reconciled IDs count once, session metadata fills absent events, and inputs are untouched', () => {
@@ -102,17 +103,16 @@ test('reconciled IDs count once, session metadata fills absent events, and input
   const input = Object.freeze([b, a]);
   const result = recap(input, { sessions: [{ id: 'main', event: '222' }] });
   assert.equal(result.attemptCount, 1);
-  assert.equal(result.favoriteEvent, '222');
-  assert.equal(result.events[0].bestSingle.value, 21_000);
+  assert.deepEqual(result.events, [{ event: '222', attemptCount: 1 }]);
   assert.deepEqual(input, [b, a]);
 });
 
 test('returns a stable empty summary with no dated history', () => {
   const result = recap([{ timeMs: 1000, createdAt: undefined }]);
   assert.deepEqual(result.events, []);
-  assert.equal(result.favoriteEvent, null);
+  assert.deepEqual(result.days, {});
   assert.equal(result.busiestDay, null);
   assert.equal(result.attemptCount, 0);
   assert.equal(result.longestStreak, 0);
-  assert.equal(result.improvement, null);
+  assert.equal(result.progress, null);
 });

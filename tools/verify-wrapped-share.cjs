@@ -16,7 +16,7 @@ const engine = process.argv[2] || 'chromium';
         if (url.pathname === '/') {
           return route.fulfill({ contentType: 'text/html', body: '<link rel="stylesheet" href="/css/fonts.css">' });
         }
-        if (/^\/(js\/[\w-]+\.js|css\/fonts\.css|assets\/fonts\/[\w-]+\.woff2)$/.test(url.pathname)) {
+        if (/^\/(js\/[\w-]+\.js|css\/fonts\.css|assets\/fonts\/[\w-]+\.woff2|assets\/logo-96\.png)$/.test(url.pathname)) {
           return route.fulfill({ path: path.join(__dirname, '..', url.pathname) });
         }
       }
@@ -27,11 +27,14 @@ const engine = process.argv[2] || 'chromium';
     const downloads = [];
     page.on('download', file => downloads.push(file.suggestedFilename()));
     const result = await page.evaluate(async () => {
-      const { createWrappedCard, shareWrappedCard } = await import('/js/wrapped-share.js');
+      const { createWrappedCard, describeWrappedCard, shareWrappedCard } = await import('/js/wrapped-share.js');
       const metrics = {
         year: 2026, attemptCount: 12301, finishedCount: 12293, activeMs: 281010000,
         activeDays: 241, longestStreak: 38, name: 'PRIVATE', session: 'PRIVATE',
-        events: [{ event: '333', bestSingle: { value: 7829, unit: 'ms', createdAt: 14844444 } }],
+        firstDay: '2026-02-19', lastDay: '2026-12-27', busiestDay: { day: '2026-08-11', count: 302 },
+        attemptsByMonth: [0, 90, 800, 900, 1000, 1200, 1400, 1700, 3120, 900, 700, 491],
+        events: [{ event: '333', attemptCount: 12301 }],
+        progress: { event: '333', points: [{ month: 1, medianMs: 14759 }, { month: 11, medianMs: 13829 }] },
       };
       let labels = [];
       const paint = CanvasRenderingContext2D.prototype.fillText;
@@ -51,8 +54,11 @@ const engine = process.argv[2] || 'chromium';
         return labels;
       }
       output.demo = await render({}, { demo: true });
-      output.dnf = await render({ finishedCount: 0, attemptCount: 1, events: [{ event: 'PRIVATE' }] });
-      output.moves = await render({ events: [{ event: '333fm', bestSingle: { value: 27, unit: 'moves' } }] });
+      output.named = await render({}, { name: 'Asha' });
+      output.dnf = await render({ finishedCount: 0, attemptCount: 1, activeMs: 0, progress: null, events: [{ event: 'PRIVATE' }] });
+      output.unknown = await render({ progress: { ...metrics.progress, event: 'PRIVATE' } });
+      output.unnamed = describeWrappedCard(metrics);
+      output.described = describeWrappedCard(metrics, { name: 'Asha' });
       output.empty = await render({ attemptCount: 0 }).then(() => false, () => true);
 
       let payload;
@@ -74,11 +80,15 @@ const engine = process.argv[2] || 'chromium';
       return output;
     });
     assert.equal(result.type, 'image/png');
-    assert.deepEqual(result.size, [1080, 1920]);
-    assert(result.labels.includes('12,293') && result.labels.includes('7.82'));
-    assert(result.demo.includes('DEMO / WRAPPED / 2026'));
-    assert(result.dnf.includes('ATTEMPT IN 2026'));
-    assert(result.moves.includes('27 moves'));
+    assert.deepEqual(result.size, [1080, 1350]);
+    for (const label of ['Your year in solves', '12,293', 'finishes across 1 event', '78h 3m', '13.82s', 'Dec 3×3 median', '19 Feb – 27 Dec 2026'])
+      assert(result.labels.includes(label), label);
+    assert(result.demo.includes('Sample · Wrapped 2026'));
+    assert(result.named.includes('Asha’s year in solves'));
+    assert(result.described.startsWith('Asha’s year in solves, 2026. 12,293 finishes'));
+    assert(result.unnamed.startsWith('Your year in solves'));
+    for (const label of ['attempt across 1 event', 'Attempts', 'Attempts on busiest day']) assert(result.dnf.includes(label), label);
+    assert(result.unknown.includes('Dec Other median'));
     assert(result.empty);
     assert(!JSON.stringify(result).includes('PRIVATE'));
     assert.equal(result.shared, 'shared');
