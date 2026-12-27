@@ -28,4 +28,6 @@ test('its popup comes before the older cards, shows again after the old card, an
   const v = BUILT_IN['wrapped-2026'].version;
   assert.notEqual(pick(all, { 'wrapped-2026': { v, answer: 'dismissed' } }, who, start)?.a.id, 'wrapped-2026');
   assert.equal(pick(all, { 'wrapped-2026': { v: 1, answer: 'dismissed' } }, who, start).as, 'popup');
+  // Seen once is enough, even if the page was closed without an answer.
+  assert.notEqual(pick(all, { 'wrapped-2026': { v, answer: null, shows: 1 } }, who, start)?.a.id, 'wrapped-2026');
 });

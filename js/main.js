@@ -2105,15 +2105,16 @@ const PANEL_OF = {
 };
 
 function wireAnnouncements() {
-  let solves = 0;
-  Solves.count().then((n) => { solves = n; }).catch(() => {});
+  // Until the solves are counted nobody has any, and a card for later would take Wrapped's turn.
+  let solves = 0, counted = false;
+  Solves.count().then((n) => { solves = n; }).catch(() => {}).finally(() => { counted = true; });
   timer.addEventListener('stop', () => { solves++; });
   let signedIn = () => false;
   import('./sync-auth.js').then((m) => { signedIn = m.hasPersistedSession; }).catch(() => {});
   startAnnouncements({
     idle: timerIdle,
     // Panels, dialogs, the SOTD intro, and the support card: one thing at a time.
-    blocked: () => modalOpen() || !!document.querySelector('dialog[open], .coffee-nudge'),
+    blocked: () => !counted || modalOpen() || !!document.querySelector('dialog[open], .coffee-nudge'),
     inSotd: inSotdWindow,
     open: (id) => ANN_OPEN[id]?.(),
     anchor: (id) => {

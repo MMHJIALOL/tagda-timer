@@ -628,7 +628,7 @@ to three page loads until answered, whose **Try it** opens the Race panel, from 
 2026 (00:00 IST). It is version 2: version 1 was a popup in the middle of the screen. The old camera
 card's second version, "Your attempt will be filmed" for people who already had the camera on, is
 gone: its audience is no longer anybody the card is for. Editing a built-in one on the page saves a
-copy in the database, which replaces it. The fourth, `wrapped-2026`, fills the screen until answered, for the week that button is in the bar (`js/wrapped-week.js`). The built-in ones are in Spanish for people who chose it;
+copy in the database, which replaces it. The fourth, `wrapped-2026`, fills the screen once, for the week that button is in the bar (`js/wrapped-week.js`). The built-in ones are in Spanish for people who chose it;
 anything written on the page is shown as written.
 
 **The Announce tab** lists every announcement with whether it is live, scheduled or ended, its
