@@ -72,7 +72,7 @@ export const BUILT_IN = {
     title: 'Your Tagda Wrapped is here',
     text: 'Your 2026 in cubing: time on the timer, your practice calendar, your events and a card to share. It plays music.',
     button: { label: 'See my Wrapped', action: 'panel', target: 'wrapped' },
-    style: 'popup', audience: 'everyone', startAt: 1798309800000, endAt: 1801440000000, maxShows: 3, version: 2,
+    style: 'popup', audience: 'everyone', startAt: 1798309800000, endAt: 1801440000000, maxShows: 1, version: 2,
   },
 };
 
