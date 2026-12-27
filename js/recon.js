@@ -26,7 +26,7 @@ import { createCubePlayback } from './cube-playback.js';
 
 /* twisty-player, loaded the same way the scramble preview loads it. */
 const SOURCES = [
-  new URL('../vendor/cubing/cubing/twisty.js', import.meta.url).href,
+  new URL('../vendor/cubing/cubing/twisty-preview-lifecycle-v1.js', import.meta.url).href,
   'https://cdn.cubing.net/v0/js/cubing/twisty',
 ];
 
