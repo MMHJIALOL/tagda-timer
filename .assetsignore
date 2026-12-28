@@ -68,3 +68,6 @@ tools/verify-gan-timer.mjs
 # Wrapped viewer count regression checks (source-only).
 js/wrapped-views.check.mjs
 tools/verify-wrapped-rules.mjs
+
+# Local-only browser regression checks.
+tools/verify-confetti-mobile.cjs
