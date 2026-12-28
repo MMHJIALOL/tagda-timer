@@ -36,8 +36,9 @@ export function shockwave(color) {
    also (a) throttles that shader while it runs, (b) clears only the rectangle
    it drew into rather than the whole canvas, (c) keeps the backing store inside
    a pixel budget instead of trusting devicePixelRatio on a 4K screen, and
-   (d) moves the flakes by elapsed time rather than by frame — a dropped frame
-   used to slow the confetti down, which is exactly what "it lags" looks like.
+   (d) moves the flakes by elapsed time rather than by frame. On phones the
+   first paint can be late (the solve is still being saved and rendered), so
+   the visible animation clock starts at that paint, not the stopping tap.
    --------------------------------------------------------- */
 let confettiRunning = false;
 let cancelConfetti = null;
@@ -59,9 +60,12 @@ export function confetti(colors, { count = 130, power = 1 } = {}) {
      the tab stayed open. There is also nobody looking at it. */
   if (document.hidden || document.body.classList.contains('timing') ||
       matchMedia('(prefers-reduced-motion: reduce)').matches) return;
-  // `desynchronized` lets the compositor skip a round trip on canvases nothing
-  // reads back — which this never does.
-  const ctx = cv.getContext('2d', { alpha: true, desynchronized: true });
+  const { width: w, height: h } = cv.getBoundingClientRect();
+  if (!w || !h) return;
+  const compact = Math.min(w, h) <= 600 || matchMedia('(pointer: coarse)').matches;
+  // Prefer normal compositing on touch devices. Low-latency/desynchronized
+  // canvases can bypass the regular transparent-overlay compositor path.
+  const ctx = cv.getContext('2d', { alpha: true, desynchronized: !compact });
   if (!ctx) return;
 
   /* Flakes are 5px and moving fast. Rendering them at two device pixels each
@@ -69,11 +73,10 @@ export function confetti(colors, { count = 130, power = 1 } = {}) {
      screen even 1.5x is an eight-megapixel surface to clear and fill every
      frame, which is where the stutter came from. Capped by total pixels, so a
      laptop keeps its crisp flakes and a big display stops paying for them. */
-  const w = innerWidth, h = innerHeight;
-  const PIXEL_BUDGET = 1.3e6;
-  const dpr = Math.min(window.devicePixelRatio || 1, 1,
+  const PIXEL_BUDGET = compact ? 750000 : 1.3e6;
+  const dpr = Math.min(window.devicePixelRatio || 1, compact ? 1.25 : 1,
                        Math.sqrt(PIXEL_BUDGET / Math.max(1, w * h)));
-  const bw = Math.round(w * dpr), bh = Math.round(h * dpr);
+  const bw = Math.max(1, Math.round(w * dpr)), bh = Math.max(1, Math.round(h * dpr));
   // Resizing a canvas reallocates its backing store; same size, same buffer.
   if (cv.width !== bw || cv.height !== bh) { cv.width = bw; cv.height = bh; }
   cv.classList.add('on');
@@ -84,6 +87,11 @@ export function confetti(colors, { count = 130, power = 1 } = {}) {
   // Fewer flakes where there are fewer cores to draw them with. The celebration
   // reads the same; a phone just stops dropping frames during it.
   if ((navigator.hardwareConcurrency || 8) <= 4) count = Math.round(count * 0.6);
+  if (compact) count = Math.min(count, 76);
+  // Keep the burst in a narrow/short viewport instead of sending desktop-size
+  // trajectories straight past the phone's edges (including landscape).
+  const sx = compact ? Math.min(1, w / 700) : 1;
+  const sy = compact ? Math.min(1, h / 760) : 1;
 
   // Grouped by colour up front, so the loop sets fillStyle once per colour per
   // frame rather than once per flake.
@@ -94,10 +102,10 @@ export function confetti(colors, { count = 130, power = 1 } = {}) {
     const ph = 3 + Math.random() * 6;
     maxR = Math.max(maxR, Math.hypot(pw, ph) / 2);
     groups[i % groups.length].parts.push({
-      x: w / 2 + (Math.random() - 0.5) * 220,
-      y: h / 2 + (Math.random() - 0.5) * 90,
-      vx: (Math.random() - 0.5) * 17 * power,
-      vy: (Math.random() * -13 - 4) * power,
+      x: w / 2 + (Math.random() - 0.5) * 220 * sx,
+      y: h / 2 + (Math.random() - 0.5) * 90 * sy,
+      vx: (Math.random() - 0.5) * 17 * power * sx,
+      vy: (Math.random() * -13 - 4) * power * sy,
       w: pw, h: ph, hw: pw / 2, hh: ph / 2,
       rot: Math.random() * Math.PI * 2,
       vr: (Math.random() - 0.5) * 0.34,
@@ -134,23 +142,24 @@ export function confetti(colors, { count = 130, power = 1 } = {}) {
 
   let elapsed = 0;
   let life = 1;
-  let last = performance.now();
-  const started = last;
+  let last = null;
   let slowFrames = 0;
+  let shed = false;
   const step = (now) => {
     if (over) return;
-    // Positions and lifetime use the same wall clock, in 60ths of a second.
-    const gap = now - last;
+    // A delayed first frame must still show a full burst. Cap later stalls so
+    // the flakes do not teleport away after a long layout or a dropped frame.
+    const gap = last === null ? 0 : Math.max(0, now - last);
     last = now;
-    // The lifetime must follow real time even on a slow or suspended device.
-    elapsed = (now - started) / 16.667;
+    elapsed += Math.min(gap, 80) / 16.667;
     life = Math.max(0, 1 - Math.max(0, elapsed - 55) * 0.016);
     if (life <= 0) { finish(); return; }
     // Adapt to measured frame delivery, not just the reported CPU core count.
-    if (gap > 34) slowFrames++; else slowFrames = 0;
-    if (slowFrames >= 3) {
-      for (const g of groups) g.parts = g.parts.filter((_, i) => i % 2 === 0);
-      slowFrames = 0;
+    if (gap > 50) slowFrames++; else slowFrames = 0;
+    if (!shed && slowFrames >= 3 && count > 36) {
+      // One modest reduction, never repeated halving down to five flakes.
+      for (const g of groups) g.parts = g.parts.filter((_, i) => i % 3 !== 2);
+      shed = true;
     }
 
     // Work in CSS pixels; the transform carries the device scale.
@@ -161,7 +170,7 @@ export function confetti(colors, { count = 130, power = 1 } = {}) {
     let alive = 0;
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
     const travelX = (1 - Math.pow(0.992, elapsed)) / -Math.log(0.992);
-    const fall = 0.21 * elapsed * elapsed;
+    const fall = 0.21 * sy * elapsed * elapsed;
     for (const g of groups) {
       if (!g.parts.length) continue;
       ctx.fillStyle = g.c;
@@ -173,6 +182,9 @@ export function confetti(colors, { count = 130, power = 1 } = {}) {
         p.rot = p.rot0 + p.vr * elapsed;
         if (p.y > h + 60) continue;               // gone; drop it from the array
         g.parts[keep++] = p;
+        // A flake above the screen may fall back in; keep its physics, but
+        // don't draw it or grow the dirty rectangle until it is visible.
+        if (p.x < -maxR || p.x > w + maxR || p.y < -maxR || p.y > h + maxR) continue;
         if (p.x < x0) x0 = p.x;
         if (p.y < y0) y0 = p.y;
         if (p.x > x1) x1 = p.x;
@@ -190,7 +202,7 @@ export function confetti(colors, { count = 130, power = 1 } = {}) {
     /* Padded by the widest a flake can reach from its centre, and by one frame
        of the fastest fall, so nothing is ever left painted outside the box the
        next frame clears. */
-    dirty = alive
+    dirty = x0 !== Infinity
       ? [Math.max(0, x0 - maxR - 4), Math.max(0, y0 - maxR - 4),
          Math.min(w, x1 + maxR + 4), Math.min(h, y1 + maxR + 40)]
       : null;

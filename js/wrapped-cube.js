@@ -111,22 +111,46 @@ export function createCube(stage) {
 
 /** A short burst from both edges. Returns a function that stops it. */
 export function confetti(canvas) {
-  const g = canvas.getContext('2d'), W = canvas.width = innerWidth, H = canvas.height = innerHeight;
+  const { width: W, height: H } = canvas.getBoundingClientRect();
+  if (!W || !H || document.hidden || matchMedia('(prefers-reduced-motion: reduce)').matches) return () => {};
+  const g = canvas.getContext('2d', { alpha: true });
+  if (!g) return () => {};
+  const compact = Math.min(W, H) <= 600 || matchMedia('(pointer: coarse)').matches;
+  const scale = Math.min(devicePixelRatio || 1, compact ? 1.25 : 1, Math.sqrt((compact ? 750000 : 1.3e6) / (W * H)));
+  canvas.width = Math.max(1, Math.round(W * scale));
+  canvas.height = Math.max(1, Math.round(H * scale));
   const colors = Object.values(FACES).map(f => f.page);
-  const bits = Array.from({ length: 100 }, (_, i) => ({
+  const bits = Array.from({ length: compact ? 72 : 100 }, (_, i) => ({
     x: i % 2 ? W : 0, y: H * .75, vx: (i % 2 ? -1 : 1) * (.15 + Math.random() * .75) * W,
     vy: -(.6 + Math.random() * .9) * H, turn: Math.random() * 6, size: 7 + Math.random() * 8, color: colors[i % 6],
   }));
-  const start = performance.now();
-  let frame;
+  let last = null, t = 0, frame, stopped = false;
+  const stop = () => {
+    if (stopped) return;
+    stopped = true;
+    cancelAnimationFrame(frame);
+    clearTimeout(watchdog);
+    document.removeEventListener('visibilitychange', visibility);
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, canvas.width, canvas.height);
+    g.globalAlpha = 1;
+  };
+  const visibility = () => { if (document.hidden) stop(); };
   const step = now => {
-    const t = Math.max(0, now - start) / 1000;
+    if (stopped) return;
+    // Start on the first paint, not while the preceding slide is still
+    // settling. A stalled mobile frame must not consume the whole celebration.
+    t += last === null ? 0 : Math.min(80, Math.max(0, now - last)) / 1000;
+    last = now;
+    if (t >= 3) { stop(); return; }
+    g.setTransform(scale, 0, 0, scale, 0, 0);
     g.clearRect(0, 0, W, H);
-    if (t > 3) return;
     g.globalAlpha = Math.min(1, 3 - t);
     for (const b of bits) {
+      const x = b.x + b.vx * t * (1 - t * .16), y = b.y + b.vy * t + H * .65 * t * t;
+      if (x < -b.size || x > W + b.size || y < -b.size || y > H + b.size) continue;
       g.save();
-      g.translate(b.x + b.vx * t * (1 - t * .16), b.y + b.vy * t + H * .65 * t * t);
+      g.translate(x, y);
       g.rotate(b.turn + t * 5);
       g.fillStyle = b.color;
       g.fillRect(-b.size / 2, -b.size / 2, b.size, b.size);
@@ -134,6 +158,8 @@ export function confetti(canvas) {
     }
     frame = requestAnimationFrame(step);
   };
+  document.addEventListener('visibilitychange', visibility);
+  const watchdog = setTimeout(stop, 6500);
   frame = requestAnimationFrame(step);
-  return () => { cancelAnimationFrame(frame); g.clearRect(0, 0, W, H); };
+  return stop;
 }
