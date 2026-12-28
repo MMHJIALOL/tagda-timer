@@ -1,6 +1,12 @@
 /* Spanish for Tagda Timer. Keys are the English source text exactly as it is
    written in js/ and in the HTML; {name} placeholders are filled by t(). */
 export const es = {
+  "Rolling average": "Promedio móvil",
+  "Rolling mean": "Media móvil",
+  "Column {n}": "Columna {n}",
+  "Edit timer stats": "Editar estadísticas del cronómetro",
+  "Choose {min}–{max} solves per rolling statistic.": "Elige de {min} a {max} resoluciones por estadística móvil.",
+  "All times": "Todos los tiempos",
   "Wrapped {year}": "Wrapped {year}",
   "unique viewers": "usuarios únicos",
   "Signed-in accounts, all time": "Cuentas con sesión iniciada, total histórico",

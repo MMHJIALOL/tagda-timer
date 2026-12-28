@@ -1,6 +1,13 @@
 /* Portuguese for Tagda Timer. Keys are the English source text exactly as it is
    written in js/ and in the HTML; {name} placeholders are filled by t(). */
 export const ptbr = {
+  "Rolling average": "Average móvel",
+  "Rolling mean": "Média móvel",
+  "Column {n}": "Coluna {n}",
+  "Edit timer stats": "Editar estatísticas do timer",
+  "Choose {min}–{max} solves per rolling statistic.": "Escolha de {min} a {max} solves por estatística móvel.",
+  "All times": "Todos os tempos",
+  "Solve details": "Detalhes da solve",
   // Races: the Stackmat button
   "Race on a Stackmat": "Competir com um Stackmat",
   "Racing on a Stackmat": "Competindo com um Stackmat",

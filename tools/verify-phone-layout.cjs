@@ -6,6 +6,10 @@ const base = process.argv[2] || 'http://localhost:5186';
   const browser = await chromium.launch({ headless: true });
   try {
     const page = await browser.newPage({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, serviceWorkers: 'block' });
+    // Seasonal announcements can appear after the first completed solve.
+    const dismissAnnouncements = target => target.addLocatorHandler(target.locator('.an-dlg[open]').first(),
+      async dialog => dialog.dispatchEvent('cancel', { cancelable: true }));
+    await dismissAnnouncements(page);
     const errors = [];
     page.on('pageerror', e => errors.push(e.message));
     await page.goto(base);
@@ -33,12 +37,16 @@ const base = process.argv[2] || 'http://localhost:5186';
       await center();
       const layout = await page.evaluate(() => {
         const r = s => document.querySelector(s).getBoundingClientRect().toJSON();
-        return { actions: r('#last-actions'), hint: r('#timer-hint'), recent: r('.ph-recent'), card: r('#scramble-zone'), tools: r('#scramble-tools'), net: r('.ph-net'), appWidth: document.querySelector('#app').scrollWidth };
+        return { actions: r('#last-actions'), hint: r('#timer-hint'), recent: r('.ph-recent'), card: r('#scramble-zone'), tools: [...document.querySelectorAll('#scramble-tools button')].map(b => b.getBoundingClientRect().toJSON()), net: r('.ph-net'), appWidth: document.querySelector('#app').scrollWidth };
       });
       assert.ok(layout.actions.height <= 45, 'action buttons fit one row');
       if (layout.hint.height) assert.ok(layout.actions.bottom <= layout.hint.top, 'actions do not overlap hint');
       assert.ok((layout.hint.height ? layout.hint.bottom : layout.actions.bottom) <= layout.recent.top, 'controls do not overlap recent solves');
-      assert.ok(layout.tools.right <= layout.net.left, 'scramble buttons do not collide with preview');
+      assert.ok(layout.net.width >= 100, 'large scramble preview');
+      for (const tool of layout.tools) {
+        assert.ok(tool.right <= layout.net.left || tool.left >= layout.net.right, 'scramble controls flank preview');
+      }
+      assert.ok(layout.net.bottom <= layout.card.bottom + 1, 'preview fits in scramble zone');
       assert.ok(layout.appWidth <= width, 'no horizontal page overflow');
       await page.evaluate(() => { const a = document.querySelector('#app'); a.scrollTop = a.scrollHeight; });
       const actions = await page.locator('#last-actions').boundingBox();
@@ -46,8 +54,27 @@ const base = process.argv[2] || 'http://localhost:5186';
       assert.ok(actions.y >= 0 && actions.y + actions.height < dock.y, 'actions reachable above dock');
       console.log(`PASS ${width}x${height}: centered digits, no collisions, reachable controls`);
     }
+    await page.evaluate(() => { document.querySelector('#app').scrollTop = 0; });
+    assert.equal(await page.locator('.ph-chip.latest small').innerText(), '#12');
+    await page.locator('.ph-edit-metrics').tap();
+    const fields = page.locator('.ph-metric-field');
+    await fields.nth(1).locator('input').fill('10');
+    await fields.last().locator('select').selectOption('mo');
+    await fields.last().locator('input').fill('3');
+    await page.locator('.ph-metric-footer .primary').tap();
+    await page.locator('.sheet').waitFor({ state: 'detached' });
+    assert.deepEqual(await page.locator('.ph-metric b').allTextContents(), ['ao5', 'ao10', 'best', 'mo3']);
+    assert.deepEqual(await page.locator('.ph-metric i').allTextContents(), ['14.85', '14.06', '12.00', '15.17']);
+    for (const theme of ['carbon', 'ice', 'vaporwave', 'speedcube', 'paper', 'terminal', 'nebula']) {
+      await page.evaluate(theme => tagdatimer.setSetting('theme', theme), theme);
+      assert.equal(await page.getAttribute('html', 'data-theme'), theme);
+      await center();
+      assert.ok(await page.locator('.ph-edit-metrics').isVisible());
+    }
+    console.log('PASS editable phone columns, solve numbers and seven theme presets');
+
     // A real touch drag on the averages scrolls, without starting an attempt.
-    await page.setViewportSize({ width: 320, height: 568 });
+    await page.setViewportSize({ width: 320, height: 510 });
     await page.evaluate(() => { document.querySelector('#app').scrollTop = 0; });
     await center();
     const client = await page.context().newCDPSession(page);
@@ -68,7 +95,7 @@ const base = process.argv[2] || 'http://localhost:5186';
     await page.waitForFunction(() => document.body.classList.contains('timing'));
     await center();
     assert.equal(await page.locator('#last-actions').isVisible(), false, 'touch attempt hides solve controls');
-    await page.touchscreen.tap(160, 284);
+    await page.touchscreen.tap(160, 255);
     await page.waitForFunction(() => !document.body.classList.contains('timing'));
     console.log('PASS touch scrolling and start/stop after scrolling');
     for (const tab of ['times', 'train', 'more', 'timer']) {
@@ -92,6 +119,7 @@ const base = process.argv[2] || 'http://localhost:5186';
     // A phone-width in-app/desktop browser has a fine pointer. Its action row
     // must follow the same state visibility rules as a real touch phone.
     const fine = await browser.newPage({ viewport: { width: 386, height: 942 }, serviceWorkers: 'block' });
+    await dismissAnnouncements(fine);
     fine.on('pageerror', e => errors.push(e.message));
     await fine.goto(base);
     await fine.waitForFunction(() => window.tagdatimer?.scramble?.scramble);
@@ -113,6 +141,7 @@ const base = process.argv[2] || 'http://localhost:5186';
       await fine.waitForFunction(n => window.tagdatimer.solves.length === n && !document.body.classList.contains('timing'), i + 1);
       await fine.waitForFunction(() => getComputedStyle(document.querySelector('#topbar')).opacity === '1');
       assert.equal(await fine.locator('#last-actions').isVisible(), true, 'finished solve restores actions');
+      assert.ok(await fine.locator('.ph-edit-metrics').isVisible(), 'phone stats available before ao5');
       assert.equal(await fine.locator('#topbar').evaluate(e => getComputedStyle(e).opacity), '1', 'finished solve restores header');
       assert.equal(await fine.locator('.ph-dock').isVisible(), true, 'finished solve restores dock');
     }
