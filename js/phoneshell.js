@@ -26,12 +26,13 @@ import { wrappedFeatured } from './wrapped-week.js';
 import { newsUnread } from './news.js';
 import { openSheet, sheetRows, closeAllSheets } from './sheet.js';
 import { EVENTS, EVENT_ORDER, eventOf, modeOf, modesForEvent } from './events.js';
-import { eff, DNF, isMoveResult, resultsFor, averageOfRange, summarize, bestMean, virtualTps } from './stats.js';
+import { eff, DNF, isMoveResult, resultsFor, averageOfRange, summarize, bestMean, meanOf, virtualTps } from './stats.js';
 import { CubeView } from './cube.js';
 import { renderDotTrend } from './charts.js';
 import { setFor } from './scramble.js';
 import { loadStates, GRADUATED_BOX } from './learn.js';
 import { nextResetMs, formatCountdown, sotdDoneOn, dayIdFromServerMs } from './dayid.js';
+import { AVG_MIN, AVG_MAX } from './average-settings.js';
 import { PRESETS } from './theme.js';
 
 const I = {
@@ -126,8 +127,8 @@ function build() {
     ui.ctxEvent, el('span', { class: 'ph-dot', 'aria-hidden': 'true' }), ui.ctxSession,
     el('span', { class: 'ph-ctx-chev', html: I.chev, 'aria-hidden': 'true' }));
   $('#topbar').prepend(ui.ctx);
-  // The Scramble of the Day pill says "Daily" here; syncSotdChip() still owns it.
-  $('#btn-daily')?.append(el('span', { class: 'ph-only ph-daily-lbl', text: t('Daily') }));
+  // The Scramble of the Day pill says "SOTD" here; syncSotdChip() still owns it.
+  $('#btn-daily')?.append(el('span', { class: 'ph-only ph-daily-lbl', text: t('SOTD') }));
 
   const display = $('#timer-display');
 
@@ -163,26 +164,18 @@ function build() {
   ui.thumb.backView = 'none';
   ui.thumb.init().then(() => { replayPreview(ui.thumb, '2D'); ui.thumb.setHints(false); });
 
-  /* ---- under the digits: the best badges, and the post-solve pills ---- */
-  for (const k of ['ao5', 'ao12']) {
-    const label = $(`#live-${k}`)?.previousElementSibling;
-    if (label) label.append(ui[`badge${k}`] = el('span', { class: 'ph-best', text: t('best'), hidden: true }));
-  }
+  ui.metrics = readMetrics();
+  ui.metricsRow = el('div', { class: 'ph-only ph-metrics' });
+  ui.editMetrics = iconBtn('ph-edit-metrics', t('Edit timer stats'), I.pencil, editMetrics);
+  $('#timer-avgs').prepend(ui.metricsRow);
+
+  // The solve sheet keeps notes, reconstruction, replay and sharing together.
   const row = $('#last-actions');
-  ui.noteBtn = wordBtn('ghost-btn sm ph-only ph-pill', I.pencil, t('Note'), () => lastAct('note'));
-  ui.replayBtn = wordBtn('ghost-btn sm ph-only ph-pill', I.play, t('Replay'), () => lastAct('replay'));
-  ui.reconBtn = wordBtn('ghost-btn sm ph-only ph-pill', I.recon, t('Reconstruct'), () => lastAct('recon'));
-  ui.replayBtn.hidden = true;
-  row.append(ui.noteBtn, ui.replayBtn, ui.reconBtn);
-  for (const b of row.querySelectorAll('[data-act="+2"], [data-act="DNF"]')) b.classList.add('ph-pill');
-  /* The webcam Replay pill is replay.js's; this one only mirrors whether it is
-     there, and presses it. Nothing about the replay itself changes here. */
-  const pill = $('#last-replay');
-  if (pill) {
-    const sync = () => { ui.replayBtn.hidden = pill.hidden; ui.noteBtn.hidden = !pill.hidden; };
-    new MutationObserver(sync).observe(pill, { attributes: true, attributeFilter: ['hidden'] });
-    sync();
-  }
+  row.append(iconBtn('ghost-btn sm ph-only ph-pill', t('Solve details'), I.more, () => {
+    const solve = X.shownSolve();
+    if (solve && X.timerIdle()) openSolveSheet(solve);
+  }));
+  for (const b of row.querySelectorAll('[data-act="+2"], [data-act="DNF"], [data-act="delete"]')) b.classList.add('ph-pill');
 
   /* ---- inspection: the words around the countdown ---- */
   const readout = $('#inspect-readout');
@@ -205,7 +198,7 @@ function build() {
   ui.allBtn = el('button', { class: 'ph-all', type: 'button', onclick: () => setTab('times') });
   ui.chips = el('div', { class: 'ph-chips' });
   ui.recent = el('section', { id: 'ph-recent', class: 'ph-recent', 'aria-label': t('Recent solves') },
-    el('div', { class: 'ph-recent-head' }, el('span', { class: 'ph-lbl', text: t('Recent') }), ui.allBtn),
+    el('div', { class: 'ph-recent-head' }, el('span', { class: 'ph-lbl', text: t('Recent solves') }), ui.allBtn),
     ui.chips);
   $('#stage').after(ui.recent);
 
@@ -354,40 +347,104 @@ export function render() {
 
   const solves = A.solves || [];
   const st = summarize(solves);
-  const best5 = st.ao5 != null && st.bestAo5 != null && isFinite(st.ao5) && st.ao5 === st.bestAo5 && solves.length > 5;
-  const best12 = st.ao12 != null && st.bestAo12 != null && isFinite(st.ao12) && st.ao12 === st.bestAo12 && solves.length > 12;
-  if (ui.badgeao5) { ui.badgeao5.hidden = !best5; $('#live-ao5').classList.toggle('ph-is-best', best5); }
-  if (ui.badgeao12) { ui.badgeao12.hidden = !best12; $('#live-ao12').classList.toggle('ph-is-best', best12); }
+  paintMetrics(solves, st);
 
-  // The recent strip: newest first, the newest outlined, the best in teal, DNFs in red.
-  ui.allBtn.textContent = t('All {n}', { n: solves.length });
+  // Keep all eight recent solves accessible by horizontal swipe.
+  ui.allBtn.textContent = t('All times');
   ui.allBtn.hidden = !solves.length;
   ui.recent.classList.toggle('empty', !solves.length);
   const bestV = st.best;
   const recent = solves.slice(-8).reverse();
   ui.chips.replaceChildren(...recent.map((s, i) => {
     const v = eff(s);
-    const n = solves.indexOf(s) + 1;
+    const n = solves.length - i;
     const label = fmtSolve(s) + (s.penalty === '+2' && !isMoveResult(s) ? '+' : '');
     return el('button', {
       class: 'ph-chip' + (i === 0 ? ' latest' : '') + (v === DNF ? ' dnf' : (bestV != null && v === bestV ? ' best' : '')),
-      type: 'button', text: label,
+      type: 'button',
       'aria-label': t('Solve {n}, {time}', { n, time: label }),
       onclick: () => s.smartCube ? A.openSmartAnalysis(s) : openSolveSheet(s),
-    });
+    }, el('small', { text: `#${n}` }), label);
   }));
   if (!solves.length) ui.chips.append(el('span', { class: 'ph-chips-empty', text: t('Your times will line up here.') }));
 
   if (tab !== 'timer') renderTab(tab);
 }
 
-/** The last-solve pills that are the phone's own. */
-function lastAct(act) {
-  const s = X.shownSolve();
-  if (!s || !X.timerIdle()) return;
-  if (act === 'note') openSolveSheet(s, { focusNote: true });
-  else if (act === 'recon') X.reconstructSolve(s);
-  else if (act === 'replay') $('#last-replay')?.click();
+// Phone columns are local to this device. They must not change the history
+// columns or the statistics drawer when switching back to desktop.
+const metricKey = 'tagda.phone.timerColumns';
+const defaultMetrics = ['ao5', 'ao12', 'best', 'mean'];
+function readMetrics() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(metricKey));
+    if (Array.isArray(saved) && saved.length === 4 && saved.every(key =>
+      key === 'best' || key === 'mean' || (typeof key === 'string' &&
+        /^(ao|mo)[1-9]\d{0,3}$/.test(key) && +key.slice(2) >= AVG_MIN && +key.slice(2) <= AVG_MAX))) return saved;
+  } catch { /* Storage may be unavailable in private browsing. */ }
+  return defaultMetrics;
+}
+
+function editMetrics() {
+  const form = el('form', { class: 'ph-metric-form' });
+  const fields = el('div');
+  const options = { ao: t('Rolling average'), mo: t('Rolling mean'), best: t('Best single'), mean: t('Session mean') };
+  function populate(keys) {
+    fields.replaceChildren(...keys.map((key, i) => {
+      const rolling = /^(ao|mo)/.test(key);
+      const kind = el('select', { 'aria-label': t('Column {n}', { n: i + 1 }) },
+        ...Object.entries(options).map(([value, text]) => el('option', { value, text })));
+      kind.value = rolling ? key.slice(0, 2) : key;
+      const count = el('input', { type: 'number', inputmode: 'numeric', min: AVG_MIN, max: AVG_MAX,
+        required: true, value: rolling ? key.slice(2) : 12, 'aria-label': t('Average of how many solves') });
+      const sync = () => { count.disabled = kind.value === 'best' || kind.value === 'mean'; };
+      kind.addEventListener('change', sync);
+      sync();
+      return el('div', { class: 'ph-metric-field' }, String(i + 1), kind, count);
+    }));
+  }
+  populate(ui.metrics);
+  const sheet = openSheet({ title: t('Edit timer stats'), content: form });
+  form.append(el('p', { class: 'ph-note', text: t('Choose {min}–{max} solves per rolling statistic.', { min: AVG_MIN, max: AVG_MAX }) }),
+    fields, el('div', { class: 'ph-metric-footer' },
+      el('button', { class: 'ph-btn', type: 'button', text: t('Reset'), onclick: () => populate(defaultMetrics) }),
+      el('button', { class: 'ph-btn', type: 'button', text: t('Cancel'), onclick: sheet.close }),
+      el('button', { class: 'ph-btn primary', type: 'submit', text: t('Save') })));
+  form.addEventListener('submit', e => {
+    e.preventDefault();
+    ui.metrics = Array.from(fields.children, field => {
+      const [kind, count] = field.children;
+      return kind.value + (count.disabled ? '' : String(count.valueAsNumber));
+    });
+    try { localStorage.setItem(metricKey, JSON.stringify(ui.metrics)); } catch { /* Keep in memory. */ }
+    sheet.close();
+    render();
+  });
+}
+
+function paintMetrics(solves, st) {
+  const current = solves.at(-1);
+  const moves = !!current && isMoveResult(current);
+  ui.metricsRow.classList.toggle('has-results', !!current);
+  ui.metricsRow.replaceChildren(...ui.metrics.map(key => {
+    const rolling = key !== 'best' && key !== 'mean';
+    let value = st[key];
+    if (rolling) {
+      const size = Number(key.slice(2));
+      const recent = solves.slice(-size);
+      value = null;
+      if (recent.length === size && recent.every(s => isMoveResult(s) === moves)) {
+        const times = recent.map(eff);
+        value = key.startsWith('ao') ? averageOfRange(times, 0, size) : meanOf(times);
+      }
+    }
+    const text = fmtResult(value, moves);
+    const record = (key === 'ao5' || key === 'ao12') && Number.isFinite(value) &&
+      solves.length > Number(key.slice(2)) && value === (key === 'ao5' ? st.bestAo5 : st.bestAo12);
+    return el('div', { class: 'ph-metric' + (record ? ' ph-record' : '') + (key === 'best' ? ' ph-single' : '') },
+      el('b', { text: rolling ? key : t(key) }),
+      el('i', { text, class: text.length > 5 ? 'ph-long' : '' }));
+  }), ui.editMetrics);
 }
 
 /* =========================================================
