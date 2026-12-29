@@ -1989,6 +1989,24 @@ body.inspecting #last-replay, body.focus #last-replay { display: none; }
 .coffee-nudge::before { display: none; }
 .coffee-nudge .btn.primary { background: linear-gradient(135deg, #d6353c, #cf4d14); border-color: transparent; color: #fff; }
 @media (max-width: 620px) { .coffee-nudge { right: 10px; bottom: 10px; } }
+@media (max-width: 640px), (pointer: coarse) and (max-height: 560px) {
+  body .coffee-nudge .cam-hint-row { flex-wrap: wrap; }
+  body .coffee-nudge button { min-height: 44px; }
+  body .coffee-nudge .cam-hint-x { width: 44px; top: 0; right: 0; }
+}
+/* A rotated phone uses the tablet grid, where the prompt scrolls at the
+   bottom right. Keep the toast clear of its actions and the home indicator. */
+@media (pointer: coarse) and (width > 640px) and (max-height: 560px) {
+  body:has(.coffee-nudge) #toasts {
+    top: calc(12px + env(safe-area-inset-top));
+    bottom: auto;
+  }
+  body:has(.coffee-nudge) .toast:not(:has(button, a)) { pointer-events: none; }
+  body .coffee-nudge {
+    margin-right: env(safe-area-inset-right);
+    margin-bottom: env(safe-area-inset-bottom);
+  }
+}
 
 @media (max-width: 620px) {
   .sd-row { grid-template-columns: 22px 64px 1fr; }

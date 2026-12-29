@@ -18,7 +18,7 @@
    index.html on every deploy so users get it on their next visit instead.
    =========================================================== */
 
-const CACHE = 'tagda-v21'; // Ship Wrapped and refresh the timer boot graph.
+const CACHE = 'tagda-v22'; // Refresh the phone timer shell.
 
 /* ponytail: time-based pickup of JS-only deploys; a build-step version file
    would make it instant if 3 days ever feels too slow. */
