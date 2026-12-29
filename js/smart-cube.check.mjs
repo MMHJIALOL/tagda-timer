@@ -161,6 +161,10 @@ test('hardware names identify tested models without inventing gyro support', () 
     {name:'GAN i4',hardwareName:'GANi4',firmware:'1.12',gyroSupported:false});
   assert.equal(smartCubeInfo({},'GANi4_TEST').name, 'GAN i4');
   assert.equal(smartCubeInfo({},'GANi40_TEST').name, 'GANi40_TEST');
+  assert.equal(smartCubeInfo({hardwareName:'GAN16ui',gyroSupported:true}).name, 'GAN 16 ui');
+  assert.equal(smartCubeInfo({},'GAN16ui_TEST').name, 'GAN 16 ui');
+  assert.equal(smartCubeInfo({},'GAN16ui_TEST').gyroSupported, null);
+  assert.equal(smartCubeInfo({},'GAN16uiX').name, 'GAN16uiX');
   assert.equal(smartCubeInfo(hardware,'GANi4_TEST',true).gyroSupported, true);
   assert.equal(hardware.gyroSupported, false, 'retain the original library capability flag');
 });

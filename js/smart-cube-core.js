@@ -18,6 +18,7 @@ export function smartCubeInfo(hardware = {}, deviceName = '', gyroObserved = fal
     : /^GANic4(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN i Carry 4'
     : /^GANi4(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN i4'
     : /^GAN12i(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN 12 ui'
+    : /^GAN16ui(?:_|$)/i.test(hardwareName || deviceName) ? 'GAN 16 ui'
     : /^WCU_MY3/i.test(hardwareName || deviceName) ? 'MoYu WeiLong AI'
     : hardwareName || deviceName || 'GAN';
   return { name, hardwareName, firmware: hardware?.softwareVersion || null,
