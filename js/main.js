@@ -2240,7 +2240,14 @@ function wireSupportNudge(returningVisitor = false) {
       el('div', { class: 'cam-hint-row' },
         el('button', { class: 'btn primary', text: t('☕ Buy me a coffee'), onclick: () => { answer(); openPanel('About', 'buildAbout', undefined, app); } }),
         el('button', { class: 'ghost-btn sm', text: t('Not now'), onclick: answer })));
-    $('#app').append(card);
+    const root = $('#app');
+    root.append(card);
+    // Reveal the inline prompt without scrolling the clock out of reach.
+    if (isPhone() && document.body.dataset.tab === 'timer' && !root.scrollTop) {
+      const clockTop = $('#timer-display').getBoundingClientRect().top;
+      const toastBottom = $('#toasts').getBoundingClientRect().bottom;
+      root.scrollTop = Math.max(0, clockTop - Math.max(root.getBoundingClientRect().top, toastBottom) - 12);
+    }
   };
   // Counted now, during boot, before this load's own first solve can land.
   Promise.all([KV.get(COFFEE_KEY, 0), KV.get(COFFEE_ASKED_KEY, false), Solves.count(), KV.get(COFFEE_VISITS_KEY, 0), KV.get(COFFEE_CAMPAIGN_KEY, false)]).then(([at, asked, solves, savedVisits, seen]) => {

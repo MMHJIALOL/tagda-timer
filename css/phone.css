@@ -186,7 +186,7 @@ body:has(.sheet) #toasts {
 
 :root {
   --ph-dock-h: 58px;
-  --ph-dock-b: calc(12px + env(safe-area-inset-bottom));
+  --ph-dock-b: max(12px, env(safe-area-inset-bottom));
   /* What the dock covers, plus a breath: the foot of every tab stops here. */
   --ph-dock-room: calc(var(--ph-dock-h) + var(--ph-dock-b) + 12px);
 }
@@ -539,9 +539,24 @@ body.ph:has(#panel-race:not([hidden])) .ph-recent { visibility: hidden; }
    Times and Train. (Full-screen tools and open sheets place toasts themselves,
    further up this file.) */
 body.ph:not(.recon-open, .xp1-open):not(:has(.sheet)) #toasts { bottom: calc(var(--ph-dock-room) + 4px); }
+/* Padding reserves space only at the end of a scroll. End the scrollport
+   itself above the transparent dock so even a partially visible card
+   can't paint behind its buttons. Keep the PB in the sheet toast position. */
+body.ph[data-tab="timer"]:has(.coffee-nudge) #app {
+  height: calc(100dvh - var(--ph-dock-room));
+  padding-bottom: 0;
+}
+body.ph.has-banner[data-tab="timer"]:has(.coffee-nudge) #app {
+  height: calc(100dvh - var(--banner-h, 0px) - var(--ph-dock-room));
+}
+body.ph[data-tab="timer"]:not(.recon-open, .xp1-open):has(.coffee-nudge) #toasts {
+  top: calc(12px + env(safe-area-inset-top));
+  bottom: auto;
+}
 body.ph .coffee-nudge {
   position: relative;
   inset: auto;
+  z-index: auto;
   flex: none;
   align-self: center;
   max-width: calc(100% - 2 * var(--phone-gutter));
@@ -994,10 +1009,12 @@ body.ph #timer-avgs .ph-metric.ph-single i { color: var(--gold); }
 .ph-chip.latest:not(.dnf), .ph-chip.latest small { color: var(--accent-2); }
 .ph-chip.latest small::before { content: '• '; }
 body.ph[data-tab="timer"] .ph-dock {
+  bottom: 0;
+  height: calc(var(--ph-dock-h) + var(--ph-dock-b));
+  padding-bottom: var(--ph-dock-b);
   background: linear-gradient(transparent, color-mix(in srgb, var(--bg) 85%, transparent));
 }
 body.ph:not(.focus) #bg-shader:not([hidden]) ~ #bg-veil { opacity: calc(.4 + var(--bg-dim) * .6); }
-body.ph .coffee-nudge { bottom: var(--ph-dock-room); }
 body.ph #last-delta:is(.better, .worse) { background: color-mix(in srgb, var(--bg) 88%, currentColor); }
 @media (max-height: 640px) {
   :root { --ph-dock-h: 48px; --ph-dock-b: max(5px, env(safe-area-inset-bottom)); }

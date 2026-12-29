@@ -71,3 +71,4 @@ tools/verify-wrapped-rules.mjs
 
 # Local-only browser regression checks.
 tools/verify-confetti-mobile.cjs
+tools/verify-phone-dock.cjs
